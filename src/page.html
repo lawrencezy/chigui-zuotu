@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>尺规作图搜索器</title>
+<meta name="description" content="尺规作图搜索器：写下已知的点、线段、直线、圆和要作的目标，程序用迭代加深的暴力搜索找出步数最少的尺规作图方法，并在画板上一步步演示。开源，单个网页文件，可离线使用。">
+<meta property="og:title" content="尺规作图搜索器">
+<meta property="og:description" content="穷举直线和圆，找出步数最少的尺规作图方法，并一步步画给你看。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1115);--ink:light-dark(#15171b,#eceef1);--mute:light-dark(#5d636c,#a3a9b3);--rule:light-dark(#e2e4e8,#2a2e36);--soft:light-dark(#f4f4f3,#181b21);--blue:light-dark(#1d4ea3,#6d9af3);--band:light-dark(#1d4ea3,#16305e);--red:light-dark(#d33227,#ff6156);--yel:light-dark(#f2b51c,#f2c14a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,4vw,env(safe-area-inset-left,0px));padding-right:max(16px,4vw,env(safe-area-inset-right,0px))}
+.mute{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#fff;padding-block:clamp(18px,3vw,34px)}
+.top .wrap{display:flex;align-items:center;gap:24px}
+.top h1{font-size:clamp(30px,4.4vw,48px);font-weight:800;letter-spacing:-.01em}
+.top p{margin:.55em 0 0;max-width:60ch;color:#fff;opacity:.9}
+.top svg{flex:none;width:clamp(76px,10vw,124px);height:auto;margin-left:auto}
+@media(max-width:560px){.top svg{display:none}}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div>
+      <h1>尺规作图搜索器</h1>
+      <p>写下已知条件和要作的图形，程序逐层穷举每一条能画的直线和圆，找出步数最少的作法，再一步步画给你看。</p>
+    </div>
+    <svg viewBox="0 0 120 96" aria-hidden="true">
+      <path d="M20 78 L60 9 L100 78 Z" fill="#f2b51c"/>
+      <circle cx="60" cy="55" r="40" fill="none" stroke="#ff6a5c" stroke-width="5"/>
+      <line x1="2" y1="78" x2="118" y2="78" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="20" cy="78" r="5.5" fill="#fff"/><circle cx="100" cy="78" r="5.5" fill="#fff"/><circle cx="60" cy="9" r="5.5" fill="#fff"/>
+    </svg>
+  </div>
+</header>
+
+<style>
+.app{display:grid;gap:clamp(18px,2.4vw,30px);padding-block:clamp(16px,2.4vw,30px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){.app{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}.stage{position:sticky;top:12px}}
+.board{position:relative;height:clamp(330px,56vh,720px);border:1px solid var(--rule);border-radius:14px;overflow:hidden;background:var(--bg)}
+#cv{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#cv:active{cursor:grabbing}
+.hud{position:absolute;left:10px;top:10px;right:64px;pointer-events:none}
+.hud span{display:inline-block;max-width:100%;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--bg) 88%,transparent);font-size:14px;line-height:1.4;box-shadow:0 0 0 1px var(--rule)}
+.hud b{color:var(--red)}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.ib{width:44px;height:44px;border-radius:11px;border:1px solid var(--rule);background:var(--bg);display:grid;place-items:center;padding:0}
+.ib svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ib:disabled{opacity:.35;cursor:default}
+.player{display:flex;align-items:center;gap:8px;margin-top:10px}
+.stepno{flex:1;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.hint{margin:8px 2px 0;font-size:13px}
+</style>
+<main class="wrap app">
+  <section class="stage" aria-label="画板">
+    <div class="board">
+      <canvas id="cv" aria-label="作图画板"></canvas>
+      <div class="hud"><span id="hud">正在读取题目…</span></div>
+      <div class="zoom">
+        <button class="ib" id="zin" type="button" aria-label="放大"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="ib" id="zout" type="button" aria-label="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button class="ib" id="zfit" type="button" aria-label="适应窗口"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      </div>
+    </div>
+    <div class="player">
+      <button class="ib" id="first" type="button" aria-label="回到开头"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-8 6 8 6z"/></svg></button>
+      <button class="ib" id="prev" type="button" aria-label="上一步"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="stepno" id="stepno">—</div>
+      <button class="ib" id="next" type="button" aria-label="下一步"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="ib" id="last" type="button" aria-label="跳到最后"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l8 6-8 6z"/></svg></button>
+    </div>
+    <p class="hint mute">黑色是已知图形，黄色是目标，蓝线是已画的步骤，红线是当前一步。拖动画板可平移（手机上用双指），滚轮或双指缩放，双击复位；键盘 ← → 翻步。</p>
+  </section>
+
+  <style>
+  .side{display:grid;gap:clamp(18px,2.4vw,26px)}
+  .lab{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
+  .ctl select{width:100%;height:48px;border:1px solid var(--rule);border-radius:11px;background:var(--bg);padding:0 12px;font-size:16px}
+  .ctl>select{margin-bottom:14px}
+  .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .chip{position:relative}
+  .chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+  .chip span{display:inline-flex;align-items:center;height:44px;padding:0 14px;border:1px solid var(--rule);border-radius:999px;font-size:15px;user-select:none}
+  .chip input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff}
+  .chip input:focus-visible+span{outline:3px solid var(--yel);outline-offset:2px}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:16px}
+  .two label{font-weight:600;font-size:14px;display:grid;gap:6px}
+  .go{width:100%;height:52px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:700;font-size:17px}
+  .go.stop{background:transparent;color:var(--red);box-shadow:inset 0 0 0 2px var(--red)}
+  .status{margin:12px 0 10px;min-height:1.55em}
+  .status.err{color:var(--red)}
+  .bars{display:grid;gap:6px}
+  .bar{display:grid;grid-template-columns:3.6em minmax(0,1fr) auto;align-items:center;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}
+  .bar i{display:block;height:12px;border-radius:6px;background:var(--soft);overflow:hidden}
+  .bar i b{display:block;height:100%;background:var(--blue);border-radius:6px}
+  .bar.live i b{background:var(--red)}
+  .bar.hit i b{background:var(--yel)}
+  </style>
+  <section class="side">
+    <div class="ctl">
+      <label class="lab" for="preset">题目</label>
+      <select id="preset"></select>
+      <div class="lab" id="toolslab">可用工具</div>
+      <div class="tools" id="tools" role="group" aria-labelledby="toolslab"></div>
+      <div class="two">
+        <label for="maxd">最多步数<select id="maxd"></select></label>
+        <label for="region">搜索范围<select id="region"><option value="2">图形的 2 倍</option><option value="3">图形的 3 倍</option><option value="5">图形的 5 倍</option><option value="0">不限</option></select></label>
+      </div>
+      <button id="go" class="go" type="button">开始搜索</button>
+      <p id="status" class="status" aria-live="polite"></p>
+      <div id="bars" class="bars"></div>
+    </div>
+
+    <style>
+    .solbar{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+    .solbar h2{font-size:22px}
+    .chips{display:flex;flex-wrap:wrap;gap:6px}
+    .chips button{min-width:44px;height:44px;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);font-variant-numeric:tabular-nums;position:relative}
+    .chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .chips button.sp::after{content:"";position:absolute;right:5px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--red)}
+    .chips .more{padding:0 14px}
+    .solhead{margin:14px 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+    .solhead b{font-size:18px}
+    .tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600}
+    .tag.ok{background:var(--blue);color:#fff}
+    .tag.sp{background:var(--red);color:#fff}
+    .steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+    .steps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;padding:8px 6px;border-radius:10px;cursor:pointer}
+    .steps li:hover{background:var(--soft)}
+    .steps .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;border:2px solid var(--rule);color:var(--mute)}
+    .steps li.done .n{background:var(--blue);border-color:var(--blue);color:#fff}
+    .steps li.cur .n{background:var(--red);border-color:var(--red);color:#fff}
+    .steps li.cur{background:var(--soft)}
+    .steps small{display:block;color:var(--mute);font-size:14px}
+    .steps mark{background:var(--yel);color:#15171b;padding:0 6px;border-radius:5px;font-size:13px;font-weight:600;margin-left:6px}
+    .given{margin:10px 0 0;font-size:14px}
+    .empty{padding:18px;border:1px dashed var(--rule);border-radius:12px;color:var(--mute)}
+    </style>
+    <div class="sols">
+      <div class="solbar"><h2>作法</h2><span id="solcount" class="mute"></span></div>
+      <div id="chips" class="chips"></div>
+      <div id="solhead" class="solhead"></div>
+      <ol id="steps" class="steps"></ol>
+      <p id="given" class="given mute"></p>
+    </div>
+  </section>
+</main>
+
+<style>
+.ed{background:#121418;color:#eceef1;padding-block:clamp(28px,4vw,56px)}
+:root[data-theme=dark] .ed{background:#181b21}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ed{background:#181b21}}
+.edg{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.edg{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.ed h2{font-size:clamp(24px,3vw,32px)}
+.ed h3{font-size:16px;margin:18px 0 6px;color:#f2c14a}
+.ed p{margin:8px 0 12px;color:#c9ccd2}
+#src{width:100%;min-height:300px;border:1px solid #2f343d;border-radius:12px;background:#0b0c0f;color:#eceef1;font:16px/1.6 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;padding:12px 14px;resize:vertical;tab-size:2}
+.edbar{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.edbar .go{width:auto;padding:0 22px;height:48px;font-size:16px}
+.ghost{height:48px;padding:0 18px;border-radius:12px;background:transparent;color:#eceef1;border:1px solid #3a404a}
+.errs{margin:12px 0 0;padding:0 0 0 18px;color:#ff8a80}
+.ref{font-size:15px;color:#c9ccd2}
+.ref code,.ref pre{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:14px;color:#eceef1}
+.ref pre{margin:0;padding:10px 12px;background:#0b0c0f;border:1px solid #2f343d;border-radius:10px;overflow-x:auto;line-height:1.6}
+.ref ul{margin:0;padding-left:18px}
+.ref li{margin:3px 0}
+</style>
+<section class="ed" aria-labelledby="edh">
+  <div class="wrap edg">
+    <div>
+      <h2 id="edh">题目描述</h2>
+      <p>每行一句：已知点、已知图形、辅助点和目标。改动会立刻显示在画板上，点“应用并搜索”开始求解。</p>
+      <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" rows="12" aria-label="题目描述"></textarea>
+      <div class="edbar">
+        <button id="apply" class="go" type="button">应用并搜索</button>
+        <button id="reset" class="ghost" type="button">恢复成预设题目</button>
+      </div>
+      <ul id="errs" class="errs"></ul>
+    </div>
+    <div class="ref">
+      <h3>语句</h3>
+<pre>A = (0.2, -0.5)        已知点，作图时可以用
+let M = mid(A, B)      辅助点，只用来描述目标
+segment A B            已知线段（也可写 line、ray）
+circle O A             已知圆：圆心 O，经过 A
+circle O r=1.5         已知圆：给定半径
+target line P Q        目标直线（segment 同义）
+target circle O A      目标圆
+target point M         目标点</pre>
+      <h3>函数</h3>
+      <ul>
+        <li><code>mid(A,B)</code> 中点，<code>along(A,B,t)</code> 按比例取点</li>
+        <li><code>rot(P,O,角度)</code> 绕 O 旋转，<code>scale(P,O,k)</code> 位似</li>
+        <li><code>refl(P,A,B)</code> 关于直线 AB 对称，<code>foot(P,A,B)</code> 垂足</li>
+        <li><code>inter(A,B,C,D)</code> 直线交点，<code>lci</code>、<code>cci</code> 线圆、圆圆交点</li>
+        <li><code>circumcenter</code>、<code>incenter</code>、<code>centroid</code>、<code>orthocenter</code></li>
+        <li><code>tangent(P,O,A,k)</code> 切点，<code>polar(O,r,角度)</code> 极坐标取点</li>
+        <li><code>dist</code>、<code>angle</code>、<code>sqrt</code>、<code>sin</code>、<code>cos</code>（角度制）</li>
+      </ul>
+      <h3>提示</h3>
+      <ul>
+        <li>点可以做加减和数乘，如 <code>P + B - A</code>。中文关键字“目标”“线段”“直线”“射线”“圆”“点”“辅助”也能用。</li>
+        <li>已知点取不规则的坐标，目标用函数从已知点算出。这样每个解都能在挪动已知点后重放，检验是否对一般位置成立。</li>
+        <li>线段和射线只在自身范围内产生交点；搜索范围之外的交点会被忽略。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+.how{background:var(--band);color:#fff;padding-block:clamp(28px,4vw,56px)}
+.how h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+.how ol{margin:0;padding-left:1.3em;display:grid;gap:8px;max-width:78ch}
+.how p{margin:16px 0 0;max-width:78ch;opacity:.88;font-size:15px}
+.how .src{opacity:1;font-size:16px}
+.how a{color:#fff;font-weight:600;text-underline-offset:3px}
+.how code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+</style>
+<footer class="how">
+  <div class="wrap">
+    <h2>它是怎么搜的</h2>
+    <ol>
+      <li>每一层列出所有能画的图形：过两点的直线、以一点为圆心并经过另一点的圆，以及启用的其他工具；画上后自动求出与已有图形的全部交点。</li>
+      <li>迭代加深：先试 1 步，再试 2 步……所以最先找到的作法一定步数最少，并会找出这个步数下的全部作法（最多 200 种）。</li>
+      <li>规范顺序：互不依赖的几步只是先后不同，就只按一种顺序搜，同一组图形不会重复试。</li>
+      <li>下界剪枝：根据目标还差几条线、目标上已有几个点、圆心是否已经出现，估计至少还需要几步，不够就回头。</li>
+      <li>必经点与最后两步：当剩余步数刚好够时，下一步必须经过目标圆的圆心或目标点；最后两步只尝试能让目标画得出来的落笔。</li>
+    </ol>
+    <p class="src">源代码（MIT 许可，欢迎下载、修改）：<a href="https://github.com/lawrencezy/chigui-zuotu">github.com/lawrencezy/chigui-zuotu</a>。下载 <code>docs/index.html</code> 后直接用浏览器打开，不联网也能用。</p>
+    <p>只用直线和圆时，步数就是欧几里得步数（Euclidea 中的 E）；启用中垂线、垂线等工具后，相当于 Euclidea 中的 L 步数。坐标统一缩放后按 10⁻⁹ 判断重合，每个解都会在随机挪动已知点后重放三次：仍然命中目标的标为“一般位置成立”。</p>
+  </div>
+</footer>
+
+<div id="sw" hidden><i style="color:var(--ink)"></i><i style="color:var(--mute)"></i><i style="color:var(--rule)"></i><i style="color:var(--blue)"></i><i style="color:var(--red)"></i><i style="color:var(--yel)"></i><i style="color:var(--bg)"></i></div>
+
+<script>
+/*@ENGINE@*/
+/*@DSL@*/
+/*@VERIFY@*/
+/*@PRESETS@*/
+</script>
+<script>
+{
+const E = engineFactory(), D = dslFactory(), V = verifyFactory(E, D);
+const PR = PRESETS;
+const TOOLS = [['line', '直线'], ['circle', '圆'], ['pb', '中垂线'], ['perp', '垂线'], ['par', '平行线'], ['abis', '角平分线'], ['compass', '圆规移距']];
+const ESET = { line: true, circle: true, pb: false, perp: false, par: false, abis: false, compass: false };
+const LSET = { line: true, circle: true, pb: true, perp: true, par: true, abis: true, compass: false };
+const KEY = 'rc-search-v1';
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Math.round(n).toLocaleString('zh-CN');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+const cn = (i) => i <= 20 ? CIRC[i - 1] : '(' + i + ')';
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+// ---------- settings ----------
+const presetById = (id) => PR.find((p) => p.id === id);
+let st = { preset: 'square', text: presetById('square').text, tools: Object.assign({}, ESET), maxd: 8, region: 3 };
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (s && typeof s.text === 'string' && s.text.trim()) {
+    st = { preset: String(s.preset || 'custom'), text: s.text, tools: Object.assign({}, ESET, s.tools || {}), maxd: Math.min(14, Math.max(1, +s.maxd || 8)), region: [0, 2, 3, 5].includes(+s.region) ? +s.region : 3 };
+  }
+} catch (e) { /* storage unavailable */ }
+const saveSt = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } };
+
+$('preset').innerHTML = PR.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('') + '<option value="custom">自定义题目</option>';
+$('tools').innerHTML = TOOLS.map(([k, n]) => `<label class="chip"><input type="checkbox" id="t-${k}" data-k="${k}"><span>${n}</span></label>`).join('');
+$('maxd').innerHTML = Array.from({ length: 14 }, (_, i) => `<option value="${i + 1}">${i + 1} 步</option>`).join('');
+function syncControls() {
+  $('preset').value = presetById(st.preset) && presetById(st.preset).text === st.text ? st.preset : 'custom';
+  TOOLS.forEach(([k]) => { $('t-' + k).checked = !!st.tools[k]; });
+  $('maxd').value = String(st.maxd);
+  $('region').value = String(st.region);
+  if ($('src').value !== st.text) $('src').value = st.text;
+}
+
+// ---------- problem ----------
+let comp = null, tf = null, prob = null, probOk = false;
+function compileNow() {
+  const c = D.compile(st.text);
+  $('errs').innerHTML = c.errors.map((e) => `<li>${e.line ? '第 ' + e.line + ' 行：' : ''}${esc(e.msg)}</li>`).join('');
+  if (c.errors.length) { probOk = false; return false; }
+  comp = c; tf = D.transformOf(c); prob = D.engineProblem(c, tf, st.region || Infinity); probOk = true;
+  return true;
+}
+
+// ---------- solutions ----------
+let sols = [], cur = -1, stepK = 0, chipsAll = false;
+let anim = null;
+const argPts = (m) => (m.tool === 4 || m.tool === 5) ? [m.g[1]] : m.g.filter((i) => i >= 0);
+function decorate(s, cls) {
+  const G = prob.objects.length;
+  const used = new Set();
+  s.steps.forEach((m) => argPts(m).forEach((i) => used.add(i)));
+  const names = new Map(), tpts = new Set();
+  s.points.forEach((p, i) => { if (p[5] >= 0) names.set(i, prob.points[p[5]].name); });
+  prob.targets.forEach((t, ti) => {
+    if (t.kind !== 2) return;
+    const i = s.points.findIndex((p) => Math.abs(p[0] - t.a) < 1e-7 && Math.abs(p[1] - t.b) < 1e-7);
+    if (i < 0) return;
+    used.add(i); tpts.add(i);
+    const nm = comp.targets[ti].name;
+    if (nm && !names.has(i)) names.set(i, nm);
+  });
+  // a constructed point sitting on a named helper point takes that name
+  const hidden = comp.points.filter((p) => p.hidden).map((p) => [p.name, (p.x - tf.cx) / tf.s, (p.y - tf.cy) / tf.s]);
+  used.forEach((i) => {
+    if (names.has(i)) return;
+    const p = s.points[i], h = hidden.find((q) => Math.abs(q[1] - p[0]) < 1e-7 && Math.abs(q[2] - p[1]) < 1e-7);
+    if (h && ![...names.values()].includes(h[0])) names.set(i, h[0]);
+  });
+  const taken = new Set(comp.points.map((p) => p.name));
+  names.forEach((n) => taken.add(n));
+  const pool = 'CDEFGHIJKLMNPQRSTUVWXYZ'.split('').filter((c) => !taken.has(c));
+  let k = 0;
+  [...used].filter((i) => !names.has(i)).sort((a, b) => s.points[a][2] - s.points[b][2] || a - b).forEach((i) => {
+    names.set(i, k < pool.length ? pool[k] : 'P' + (k - pool.length + 1)); k++;
+  });
+  const N = (i) => esc(names.get(i) || '?');
+  const O = (i) => i < G ? esc(prob.objects[i].label || '已知图形') : cn(i - G + 1);
+  const desc = (m) => {
+    const g = m.g;
+    switch (m.tool) {
+      case 1: return `过 ${N(g[0])}、${N(g[1])} 作直线`;
+      case 2: return `以 ${N(g[0])} 为圆心、经过 ${N(g[1])} 作圆`;
+      case 3: return `作 ${N(g[0])}${N(g[1])} 的垂直平分线`;
+      case 4: return `过 ${N(g[1])} 作${g[0] < G ? '' : ' '}${O(g[0])} 的垂线`;
+      case 5: return `过 ${N(g[1])} 作${g[0] < G ? '' : ' '}${O(g[0])} 的平行线`;
+      case 6: return `作 ∠${N(g[0])}${N(g[1])}${N(g[2])} 的平分线`;
+      case 7: return `以 ${N(g[2])} 为圆心、${N(g[0])}${N(g[1])} 长为半径作圆`;
+    }
+    return '作图';
+  };
+  const isTarget = (m) => prob.targets.some((t) => t.kind !== 2 && E.sameObj({ type: m.type, a: m.a, b: m.b, c: m.c }, { type: t.kind, a: t.a, b: t.b, c: t.c }, 1e-7));
+  const made = s.steps.map(() => []), init = [];
+  names.forEach((nm, i) => { const p = s.points[i]; if (p[5] >= 0) return; (p[2] > 0 ? made[p[2] - 1] : init).push(i); });
+  const madeText = (arr) => {
+    const grp = new Map();
+    arr.sort((a, b) => a - b).forEach((i) => { const p = s.points[i], key = p[3] + '|' + p[4]; if (!grp.has(key)) grp.set(key, []); grp.get(key).push(i); });
+    return [...grp.entries()].map(([key, list]) => {
+      const [a, b] = key.split('|').map(Number);
+      const tag = list.some((i) => tpts.has(i)) ? '<mark>目标点</mark>' : '';
+      return `${list.map(N).join('、')} 是 ${O(a)} 与 ${O(b)} 的交点${tag}`;
+    }).join('；');
+  };
+  return { s, cls, names, init: madeText(init), steps: s.steps.map((m, j) => ({ text: desc(m), target: isTarget(m), made: madeText(made[j]) })) };
+}
+function addSols(list) {
+  const first = cur < 0;
+  for (const s of list) {
+    let cls = 'ok';
+    try { cls = V.classify(s, runText, tf, st.region || Infinity, 3); } catch (e) { cls = 'ok'; }
+    if (cls === 'bad') continue;
+    sols.push(decorate(s, cls));
+  }
+  if (first && sols.length) { const g = sols.findIndex((d) => d.cls === 'ok'); pick(g >= 0 ? g : 0, true); }
+  else renderChips();
+}
+function pick(i, fresh) {
+  cur = i;
+  stepK = sols[i] ? sols[i].s.steps.length : 0;
+  anim = null;
+  renderChips(); renderSteps();
+  if (fresh) fit();
+  draw();
+}
+function renderChips() {
+  $('solcount').textContent = sols.length ? `${sols.length} 种，每种 ${sols[0].s.steps.length} 步` : '';
+  if (!sols.length) { $('chips').innerHTML = ''; return; }
+  const lim = chipsAll ? sols.length : 24;
+  let h = sols.slice(0, lim).map((d, i) => `<button type="button" data-i="${i}" class="${i === cur ? 'on' : ''}${d.cls === 'special' ? ' sp' : ''}" aria-label="作法 ${i + 1}${d.cls === 'special' ? '（依赖特殊位置）' : ''}">${i + 1}</button>`).join('');
+  if (sols.length > lim) h += `<button type="button" class="more" data-more="1">还有 ${sols.length - lim} 种</button>`;
+  $('chips').innerHTML = h;
+}
+function renderSteps() {
+  const d = sols[cur];
+  if (!d) {
+    $('solhead').innerHTML = '';
+    $('steps').innerHTML = running ? '' : '<li class="empty" style="display:block;cursor:default">还没有作法。选好题目和工具后点“开始搜索”。</li>';
+    $('given').innerHTML = probOk ? givenText() : '';
+    return;
+  }
+  $('solhead').innerHTML = `<b>作法 ${cur + 1}</b><span class="mute">共 ${d.s.steps.length} 步</span>` +
+    (d.cls === 'special' ? '<span class="tag sp">只对这组坐标成立</span>' : '<span class="tag ok">挪动已知点后仍成立</span>');
+  $('steps').innerHTML = d.steps.map((x, j) => `<li data-k="${j + 1}" class="${j + 1 < stepK ? 'done' : j + 1 === stepK ? 'cur' : ''}"><span class="n">${j + 1}</span><span>${x.text} <span class="mute">${cn(j + 1)}</span>${x.target ? '<mark>目标</mark>' : ''}${x.made ? `<small>${x.made}</small>` : ''}</span></li>`).join('');
+  $('given').innerHTML = givenText() + (d.init ? '　' + d.init + '。' : '');
+}
+function givenText() {
+  const pts = comp.points.filter((p) => !p.hidden).map((p) => esc(p.name));
+  const objs = comp.objects.map((o) => esc(o.label));
+  const tg = comp.targets.map((t) => esc(t.label.trim()));
+  return `已知：点 ${pts.join('、')}${objs.length ? '，' + objs.join('，') : ''}。目标：${tg.join('，')}。`;
+}
+
+// ---------- search ----------
+let worker = null, running = false, useLocal = false, runId = 0, localTimer = 0, runText = '';
+let lastStats = null, lastElapsed = 0;
+function workerMain(ev) {
+  const m = ev.data;
+  let S;
+  try { S = E.createSearcher(m.problem, m.opts); } catch (e) { self.postMessage({ type: 'error', msg: String((e && e.message) || e) }); return; }
+  const t0 = Date.now();
+  let last = 0;
+  for (;;) {
+    const done = S.run(80);
+    const sols = S.takeSolutions();
+    const now = Date.now();
+    if (sols.length || done || now - last > 150) { last = now; self.postMessage({ type: done ? 'done' : 'progress', sols, stats: S.stats(), elapsed: now - t0 }); }
+    if (done) break;
+  }
+}
+const WSRC = 'const E=(' + engineFactory.toString() + ')();\nself.onmessage=' + workerMain.toString() + ';';
+function startSearch() {
+  stopSearch(true);
+  syncFromEditor();
+  if (!compileNow()) { setStatus('题目有错，请先在下方“题目描述”里改正。', true); return; }
+  runText = st.text;
+  sols = []; cur = -1; stepK = 0; chipsAll = false; lastStats = null; lastElapsed = 0;
+  renderChips(); renderSteps(); fit(); draw();
+  const opts = { tools: Object.assign({}, st.tools), maxDepth: st.maxd, maxSolutions: 200 };
+  if (!Object.values(opts.tools).some(Boolean)) { setStatus('至少要启用一种工具。', true); return; }
+  running = true;
+  const id = ++runId;
+  setRunUI();
+  setStatus('正在准备…');
+  if (!useLocal) {
+    try {
+      const url = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));
+      const w = new Worker(url);
+      worker = w;
+      w.onmessage = (e) => { if (id === runId) onMsg(e.data); };
+      w.onerror = (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        if (id !== runId) return;
+        w.terminate(); worker = null; useLocal = true; runLocal(id, opts);
+      };
+      w.postMessage({ problem: prob, opts });
+      return;
+    } catch (e) { useLocal = true; }
+  }
+  runLocal(id, opts);
+}
+function runLocal(id, opts) {
+  let S;
+  try { S = E.createSearcher(prob, opts); } catch (e) { onMsg({ type: 'error', msg: e.message }); return; }
+  const t0 = performance.now();
+  let last = 0;
+  const tick = () => {
+    if (id !== runId || !running) return;
+    const done = S.run(30);
+    const list = S.takeSolutions(), now = performance.now();
+    if (list.length || done || now - last > 150) { last = now; onMsg({ type: done ? 'done' : 'progress', sols: list, stats: S.stats(), elapsed: now - t0 }); }
+    if (!done) localTimer = setTimeout(tick, 0);
+  };
+  tick();
+}
+function stopSearch(silent) {
+  runId++;
+  if (worker) { worker.terminate(); worker = null; }
+  clearTimeout(localTimer);
+  if (running) {
+    running = false;
+    setRunUI();
+    if (!silent) renderStatus(true);
+  }
+}
+function onMsg(m) {
+  if (m.type === 'error') { running = false; setRunUI(); setStatus('出错了：' + m.msg, true); return; }
+  if (m.sols && m.sols.length) addSols(m.sols);
+  lastStats = m.stats; lastElapsed = m.elapsed;
+  if (m.type === 'done') {
+    running = false; setRunUI();
+    if (worker) { worker.terminate(); worker = null; }
+    renderSteps();
+  }
+  renderStatus(false);
+}
+function setRunUI() {
+  const b = $('go');
+  b.textContent = running ? '停止搜索' : '开始搜索';
+  b.classList.toggle('stop', running);
+}
+function setStatus(msg, err) { const s = $('status'); s.textContent = msg; s.classList.toggle('err', !!err); }
+function renderStatus(stopped) {
+  const s = lastStats;
+  if (!s) { setStatus(stopped ? '已停止。' : ''); $('bars').innerHTML = ''; return; }
+  const sec = (lastElapsed / 1000).toFixed(lastElapsed < 10000 ? 1 : 0);
+  let msg;
+  if (running) msg = `正在找 ${s.K} 步的作法… 已检查 ${fmt(s.nodes)} 个局面，用时 ${sec} 秒`;
+  else if (stopped) msg = sols.length ? `已停止。已找到 ${sols.length} 种 ${s.K} 步作法，这一层还没搜完。` : `已停止。${s.K} 步的作法还没搜完，共检查 ${fmt(s.nodes)} 个局面。`;
+  else if (s.reason === 'trivial') msg = '目标已经在图上，不需要作图。';
+  else if (s.reason === 'exhausted') msg = `${st.maxd} 步以内没有作法（共检查 ${fmt(s.nodes)} 个局面，用时 ${sec} 秒）。可以加大最多步数，或启用更多工具。`;
+  else if (sols.length) msg = `最少需要 ${s.K} 步，找到 ${sols.length} 种作法${s.reason === 'cap' ? '（已达上限，未全部列出）' : ''}；共检查 ${fmt(s.nodes)} 个局面，用时 ${sec} 秒。`;
+  else msg = `找到的作法都没有通过复核（共检查 ${fmt(s.nodes)} 个局面）。`;
+  setStatus(msg, false);
+  if (s.overflow) setStatus(msg + ' 注意：候选太多，部分被截断，可缩小搜索范围或少开几种工具。', false);
+  const rows = s.depthLog.map((r) => ({ K: r.K, n: r.nodes, hit: r.found > 0 }));
+  if (running || stopped) { const used = s.depthLog.reduce((a, r) => a + r.nodes, 0); rows.push({ K: s.K, n: s.nodes - used, live: true }); }
+  const mx = Math.max(1, ...rows.map((r) => r.n));
+  $('bars').innerHTML = rows.map((r) => `<div class="bar${r.live ? ' live' : ''}${r.hit ? ' hit' : ''}"><span>${r.K} 步</span><i><b style="width:${Math.max(2, 100 * Math.log10(r.n + 1) / Math.log10(mx + 1)).toFixed(1)}%"></b></i><span>${fmt(r.n)}</span></div>`).join('');
+}
+
+// ---------- drawing ----------
+let cam = { x: 0, y: 0, s: 200 }, userMoved = false;
+const col = {};
+function readColors() {
+  const k = ['ink', 'mute', 'rule', 'blue', 'red', 'yel', 'bg'];
+  [...$('sw').children].forEach((n, i) => { col[k[i]] = getComputedStyle(n).color; });
+  col.dark = (() => { const m = col.bg.match(/\d+/g); return m ? (+m[0] + +m[1] + +m[2]) < 300 : false; })();
+}
+function fit() {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const xs = [], ys = [];
+  const add = (x, y) => { if (isFinite(x) && isFinite(y)) { xs.push(x); ys.push(y); } };
+  if (probOk) {
+    const N = (p) => [(p[0] - tf.cx) / tf.s, (p[1] - tf.cy) / tf.s];
+    comp.points.forEach((p) => add((p.x - tf.cx) / tf.s, (p.y - tf.cy) / tf.s));
+    prob.objects.forEach((o) => { if (o.type === 1) { add(o.a - o.c, o.b - o.c); add(o.a + o.c, o.b + o.c); } });
+    comp.targets.forEach((t) => {
+      if (t.kind === 'point') add(...N(t.p));
+      else if (t.kind === 'circle') { const c = N(t.c), r = t.r / tf.s; add(c[0] - r, c[1] - r); add(c[0] + r, c[1] + r); }
+      else { add(...N(t.p1)); add(...N(t.p2)); }
+    });
+    const d = sols[cur];
+    if (d) d.names.forEach((nm, i) => { const p = d.s.points[i]; add(p[0], p[1]); });
+  }
+  userMoved = false;
+  if (!xs.length) { cam = { x: 0, y: 0, s: Math.min(W, H) / 3 }; return; }
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bw = Math.max(x1 - x0, 0.3), bh = Math.max(y1 - y0, 0.3);
+  const top = 54;
+  const s = Math.min((W - 70) / bw, (H - top - 40) / bh);
+  cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + (top - 10) / 2 / s, s };
+}
+function anchorOf(d, j) {
+  const m = d.s.steps[j], P = (i) => d.s.points[i];
+  if (m.tool === 2) return P(m.g[1]);
+  if (m.tool === 1 || m.tool === 3) { const a = P(m.g[0]), b = P(m.g[1]); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+  if (m.tool === 4 || m.tool === 5) return P(m.g[1]);
+  if (m.tool === 6) return P(m.g[1]);
+  if (m.tool === 7) { const c = P(m.g[2]); return [c[0] + m.c, c[1]]; }
+  return [m.a, m.b];
+}
+function draw() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const d = sols[cur];
+  updateHud(d);
+  if (!probOk) return;
+  const X = (x) => W / 2 + (x - cam.x) * cam.s, Y = (y) => H / 2 - (y - cam.y) * cam.s;
+  const ext = Math.hypot(W, H) / cam.s + Math.hypot(cam.x, cam.y) + 1;
+  const now = performance.now();
+  const path = (o, prog, anc) => {
+    ctx.beginPath();
+    if (o.type === 0) {
+      const px = o.a * o.c, py = o.b * o.c, dx = -o.b, dy = o.a;
+      let t0 = -ext, t1 = ext;
+      if (o.bounded) { t0 = Math.max(t0, o.t0); t1 = Math.min(t1, o.t1); }
+      if (prog < 1 && anc) { const c = dx * anc[0] + dy * anc[1], h = ext * prog; t0 = Math.max(t0, c - h); t1 = Math.min(t1, c + h); }
+      ctx.moveTo(X(px + dx * t0), Y(py + dy * t0));
+      ctx.lineTo(X(px + dx * t1), Y(py + dy * t1));
+    } else {
+      let a0 = 0;
+      if (anc) a0 = Math.atan2(Y(anc[1]) - Y(o.b), X(anc[0]) - X(o.a));
+      ctx.arc(X(o.a), Y(o.b), Math.max(0.5, o.c * cam.s), a0, a0 + Math.PI * 2 * Math.min(1, prog));
+    }
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // targets: yellow highlighter
+  ctx.save();
+  ctx.globalAlpha = col.dark ? 0.5 : 0.55;
+  ctx.strokeStyle = col.yel; ctx.fillStyle = col.yel; ctx.lineWidth = 10;
+  prob.targets.forEach((t) => {
+    if (t.kind === 2) { ctx.beginPath(); ctx.arc(X(t.a), Y(t.b), 10, 0, Math.PI * 2); ctx.fill(); }
+    else { path({ type: t.kind, a: t.a, b: t.b, c: t.c }, 1); ctx.stroke(); }
+  });
+  ctx.restore();
+  // given objects
+  ctx.strokeStyle = col.ink; ctx.lineWidth = 1.9;
+  prob.objects.forEach((o) => { path(o, 1); ctx.stroke(); });
+  // construction steps
+  let prog = 1;
+  if (d && anim && anim.k === stepK) { prog = Math.min(1, (now - anim.t0) / 520); prog = 1 - (1 - prog) ** 3; }
+  if (d) {
+    for (let j = 0; j < stepK; j++) {
+      const m = d.s.steps[j], curStep = j === stepK - 1;
+      ctx.strokeStyle = curStep ? col.red : col.blue;
+      ctx.lineWidth = curStep ? 2.7 : 1.6;
+      path(m, curStep ? prog : 1, curStep && prog < 1 ? anchorOf(d, j) : null);
+      ctx.stroke();
+    }
+  }
+  // points
+  const labels = [];
+  if (d) {
+    d.s.points.forEach((p, i) => {
+      if (p[2] > stepK) return;
+      if (p[2] === stepK && stepK > 0 && prog < 1) return;
+      const nm = d.names.get(i);
+      if (!nm) {
+        ctx.fillStyle = col.mute; ctx.globalAlpha = 0.55;
+        ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.1, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+        return;
+      }
+      labels.push([p[0], p[1], nm, p[5] >= 0 ? col.ink : (p[2] === stepK && stepK > 0 ? col.red : col.blue)]);
+    });
+  } else {
+    prob.points.forEach((p) => labels.push([p.x, p.y, p.name, col.ink]));
+  }
+  ctx.font = 'italic 600 18px "STIX Two Text","Times New Roman",serif';
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  labels.forEach(([x, y, nm, c]) => {
+    const sx = X(x), sy = Y(y);
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(sx, sy, 4.2, 0, Math.PI * 2); ctx.fill();
+    let dx = x - cam.x, dy = y - cam.y; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+    if (L < 1e-9) { dx = 0.7; dy = 0.7; }
+    const lx = sx + dx * 15, ly = sy - dy * 15;
+    ctx.lineWidth = 4; ctx.strokeStyle = col.bg; ctx.strokeText(nm, lx, ly);
+    ctx.fillStyle = col.ink; ctx.fillText(nm, lx, ly);
+  });
+  if (d && anim && prog < 1) redraw();
+}
+let rafOn = false;
+function redraw() { if (rafOn) return; rafOn = true; requestAnimationFrame(() => { rafOn = false; draw(); }); }
+function updateHud(d) {
+  const n = d ? d.s.steps.length : 0;
+  $('stepno').textContent = d ? (stepK === 0 ? `开始（共 ${n} 步）` : `第 ${stepK} / ${n} 步`) : '—';
+  ['first', 'prev'].forEach((id) => { $(id).disabled = !d || stepK === 0; });
+  ['next', 'last'].forEach((id) => { $(id).disabled = !d || stepK >= n; });
+  let h;
+  if (!probOk) h = '题目有错，请在下方修改。';
+  else if (!d) h = running ? '正在搜索… 黄色为目标' : '黑色为已知图形，黄色为目标';
+  else if (stepK === 0) h = '已知图形（黑）与目标（黄）';
+  else h = `<b>${stepK}.</b> ${d.steps[stepK - 1].text}${d.steps[stepK - 1].target ? '（完成一个目标）' : ''}`;
+  $('hud').innerHTML = h;
+}
+function setStep(k, animate) {
+  const d = sols[cur];
+  if (!d) return;
+  k = Math.max(0, Math.min(d.s.steps.length, k));
+  const fwd = k === stepK + 1;
+  stepK = k;
+  anim = animate && fwd && k > 0 && !reduceMotion.matches ? { k, t0: performance.now() } : null;
+  renderSteps();
+  draw();
+}
+
+// ---------- events ----------
+$('go').addEventListener('click', () => { if (running) stopSearch(false); else startSearch(); });
+$('preset').addEventListener('change', (e) => {
+  const p = presetById(e.target.value);
+  if (!p) return;
+  st.preset = p.id; st.text = p.text; st.tools = Object.assign({}, p.tools === 'L' ? LSET : ESET);
+  syncControls(); saveSt(); startSearch();
+});
+$('tools').addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st.tools[k] = e.target.checked; saveSt(); } });
+$('maxd').addEventListener('change', (e) => { st.maxd = +e.target.value; saveSt(); });
+$('region').addEventListener('change', (e) => { st.region = +e.target.value; saveSt(); stopSearch(true); sols = []; cur = -1; compileNow(); renderChips(); renderSteps(); renderStatus(false); draw(); });
+$('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.more) { chipsAll = true; renderChips(); return; }
+  pick(+b.dataset.i, false);
+});
+$('steps').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) setStep(+li.dataset.k, +li.dataset.k === stepK + 1); });
+$('first').addEventListener('click', () => setStep(0));
+$('prev').addEventListener('click', () => setStep(stepK - 1));
+$('next').addEventListener('click', () => setStep(stepK + 1, true));
+$('last').addEventListener('click', () => { const d = sols[cur]; if (d) setStep(d.s.steps.length); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('textarea,input,select')) return;
+  if (e.key === 'ArrowRight') { setStep(stepK + 1, true); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { setStep(stepK - 1); e.preventDefault(); }
+});
+function syncFromEditor() {
+  const t = $('src').value;
+  if (t !== st.text) { st.text = t; const p = presetById(st.preset); if (!p || p.text !== t) st.preset = 'custom'; saveSt(); }
+  $('preset').value = presetById(st.preset) && presetById(st.preset).text === st.text ? st.preset : 'custom';
+}
+let edTimer = 0;
+$('src').addEventListener('input', () => {
+  clearTimeout(edTimer);
+  edTimer = setTimeout(() => {
+    syncFromEditor();
+    if (running || sols.length) { stopSearch(true); sols = []; cur = -1; lastStats = null; renderStatus(false); renderChips(); }
+    if (compileNow()) { fit(); setStatus('题目已更新，点“开始搜索”求解。'); }
+    renderSteps(); draw();
+  }, 350);
+});
+$('apply').addEventListener('click', () => { startSearch(); $('cv').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center' }); });
+$('reset').addEventListener('click', () => {
+  const p = presetById(st.preset) || presetById('square');
+  st.preset = p.id; st.text = p.text; st.tools = Object.assign({}, p.tools === 'L' ? LSET : ESET);
+  syncControls(); saveSt(); startSearch();
+});
+// pan & zoom
+const ptrs = new Map();
+let gest = null;
+function zoomAt(f, sx, sy) {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  const wx = cam.x + (sx - W / 2) / cam.s, wy = cam.y - (sy - H / 2) / cam.s;
+  cam.s = Math.min(1e5, Math.max(5, cam.s * f));
+  cam.x = wx - (sx - W / 2) / cam.s; cam.y = wy + (sy - H / 2) / cam.s;
+  userMoved = true;
+  redraw();
+}
+cv.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && ptrs.size === 0) { ptrs.set(e.pointerId, [e.offsetX, e.offsetY]); return; }
+  ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
+  try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  gest = null;
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (ptrs.size === 1 && e.pointerType !== 'touch') {
+    cam.x -= (e.offsetX - prev[0]) / cam.s; cam.y += (e.offsetY - prev[1]) / cam.s; userMoved = true; redraw();
+  } else if (ptrs.size === 2) {
+    e.preventDefault();
+    const [a, b] = [...ptrs.values()];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (gest) {
+      cam.x -= (mx - gest.mx) / cam.s; cam.y += (my - gest.my) / cam.s;
+      if (gest.d > 10) zoomAt(dist / gest.d, mx, my); else redraw();
+    }
+    gest = { mx, my, d: dist };
+  }
+});
+const up = (e) => { ptrs.delete(e.pointerId); gest = null; };
+cv.addEventListener('pointerup', up);
+cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+cv.addEventListener('dblclick', () => { fit(); draw(); });
+$('zin').addEventListener('click', () => zoomAt(1.3, cv.clientWidth / 2, cv.clientHeight / 2));
+$('zout').addEventListener('click', () => zoomAt(1 / 1.3, cv.clientWidth / 2, cv.clientHeight / 2));
+$('zfit').addEventListener('click', () => { fit(); draw(); });
+const ro = new ResizeObserver(() => { if (!userMoved) fit(); draw(); });
+ro.observe(cv);
+const themeObs = new MutationObserver(() => { readColors(); draw(); });
+themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); draw(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => draw());
+
+// ---------- start ----------
+readColors();
+syncControls();
+renderSteps();
+if (compileNow()) {
+  fit();
+  const p = presetById(st.preset);
+  if (p && p.text === st.text) startSearch();
+  else setStatus('点“开始搜索”求解。');
+} else setStatus('题目有错，请在下方修改。', true);
+draw();
+}
+</script>
+</body>
+</html>

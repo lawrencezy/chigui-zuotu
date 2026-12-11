@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>尺规作图搜索器</title>
+<meta name="description" content="尺规作图搜索器：写下已知的点、线段、直线、圆和要作的目标，程序用迭代加深的暴力搜索找出步数最少的尺规作图方法，并在画板上一步步演示。开源，单个网页文件，可离线使用。">
+<meta property="og:title" content="尺规作图搜索器">
+<meta property="og:description" content="穷举直线和圆，找出步数最少的尺规作图方法，并一步步画给你看。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1115);--ink:light-dark(#15171b,#eceef1);--mute:light-dark(#5d636c,#a3a9b3);--rule:light-dark(#e2e4e8,#2a2e36);--soft:light-dark(#f4f4f3,#181b21);--blue:light-dark(#1d4ea3,#6d9af3);--band:light-dark(#1d4ea3,#16305e);--red:light-dark(#d33227,#ff6156);--yel:light-dark(#f2b51c,#f2c14a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,4vw,env(safe-area-inset-left,0px));padding-right:max(16px,4vw,env(safe-area-inset-right,0px))}
+.mute{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#fff;padding-block:clamp(18px,3vw,34px)}
+.top .wrap{display:flex;align-items:center;gap:24px}
+.top h1{font-size:clamp(30px,4.4vw,48px);font-weight:800;letter-spacing:-.01em}
+.top p{margin:.55em 0 0;max-width:60ch;color:#fff;opacity:.9}
+.top svg{flex:none;width:clamp(76px,10vw,124px);height:auto;margin-left:auto}
+@media(max-width:560px){.top svg{display:none}}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div>
+      <h1>尺规作图搜索器</h1>
+      <p>写下已知条件和要作的图形，程序逐层穷举每一条能画的直线和圆，找出步数最少的作法，再一步步画给你看。</p>
+    </div>
+    <svg viewBox="0 0 120 96" aria-hidden="true">
+      <path d="M20 78 L60 9 L100 78 Z" fill="#f2b51c"/>
+      <circle cx="60" cy="55" r="40" fill="none" stroke="#ff6a5c" stroke-width="5"/>
+      <line x1="2" y1="78" x2="118" y2="78" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="20" cy="78" r="5.5" fill="#fff"/><circle cx="100" cy="78" r="5.5" fill="#fff"/><circle cx="60" cy="9" r="5.5" fill="#fff"/>
+    </svg>
+  </div>
+</header>
+
+<style>
+.app{display:grid;gap:clamp(18px,2.4vw,30px);padding-block:clamp(16px,2.4vw,30px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){.app{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}.stage{position:sticky;top:12px}}
+.board{position:relative;height:clamp(330px,56vh,720px);border:1px solid var(--rule);border-radius:14px;overflow:hidden;background:var(--bg)}
+#cv{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#cv:active{cursor:grabbing}
+.hud{position:absolute;left:10px;top:10px;right:64px;pointer-events:none}
+.hud span{display:inline-block;max-width:100%;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--bg) 88%,transparent);font-size:14px;line-height:1.4;box-shadow:0 0 0 1px var(--rule)}
+.hud b{color:var(--red)}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.ib{width:44px;height:44px;border-radius:11px;border:1px solid var(--rule);background:var(--bg);display:grid;place-items:center;padding:0}
+.ib svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ib:disabled{opacity:.35;cursor:default}
+.player{display:flex;align-items:center;gap:8px;margin-top:10px}
+.stepno{flex:1;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.hint{margin:8px 2px 0;font-size:13px}
+</style>
+<main class="wrap app">
+  <section class="stage" aria-label="画板">
+    <div class="board">
+      <canvas id="cv" aria-label="作图画板"></canvas>
+      <div class="hud"><span id="hud">正在读取题目…</span></div>
+      <div class="zoom">
+        <button class="ib" id="zin" type="button" aria-label="放大"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="ib" id="zout" type="button" aria-label="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button class="ib" id="zfit" type="button" aria-label="适应窗口"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      </div>
+    </div>
+    <div class="player">
+      <button class="ib" id="first" type="button" aria-label="回到开头"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-8 6 8 6z"/></svg></button>
+      <button class="ib" id="prev" type="button" aria-label="上一步"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="stepno" id="stepno">—</div>
+      <button class="ib" id="next" type="button" aria-label="下一步"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="ib" id="last" type="button" aria-label="跳到最后"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l8 6-8 6z"/></svg></button>
+    </div>
+    <p class="hint mute">黑色是已知图形，黄色是目标，蓝线是已画的步骤，红线是当前一步。拖动画板可平移（手机上用双指），滚轮或双指缩放，双击复位；键盘 ← → 翻步。</p>
+  </section>
+
+  <style>
+  .side{display:grid;gap:clamp(18px,2.4vw,26px)}
+  .lab{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
+  .ctl select{width:100%;height:48px;border:1px solid var(--rule);border-radius:11px;background:var(--bg);padding:0 12px;font-size:16px}
+  .ctl>select{margin-bottom:14px}
+  .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .chip{position:relative}
+  .chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+  .chip span{display:inline-flex;align-items:center;height:44px;padding:0 14px;border:1px solid var(--rule);border-radius:999px;font-size:15px;user-select:none}
+  .chip input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff}
+  .chip input:focus-visible+span{outline:3px solid var(--yel);outline-offset:2px}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:16px}
+  .two label{font-weight:600;font-size:14px;display:grid;gap:6px}
+  .go{width:100%;height:52px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:700;font-size:17px}
+  .go.stop{background:transparent;color:var(--red);box-shadow:inset 0 0 0 2px var(--red)}
+  .status{margin:12px 0 10px;min-height:1.55em}
+  .status.err{color:var(--red)}
+  .bars{display:grid;gap:6px}
+  .bar{display:grid;grid-template-columns:3.6em minmax(0,1fr) auto;align-items:center;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}
+  .bar i{display:block;height:12px;border-radius:6px;background:var(--soft);overflow:hidden}
+  .bar i b{display:block;height:100%;background:var(--blue);border-radius:6px}
+  .bar.live i b{background:var(--red)}
+  .bar.hit i b{background:var(--yel)}
+  </style>
+  <section class="side">
+    <div class="ctl">
+      <label class="lab" for="preset">题目</label>
+      <select id="preset"></select>
+      <div class="lab" id="toolslab">可用工具</div>
+      <div class="tools" id="tools" role="group" aria-labelledby="toolslab"></div>
+      <div class="two">
+        <label for="maxd">最多步数<select id="maxd"></select></label>
+        <label for="region">搜索范围<select id="region"><option value="2">图形的 2 倍</option><option value="3">图形的 3 倍</option><option value="5">图形的 5 倍</option><option value="0">不限</option></select></label>
+      </div>
+      <button id="go" class="go" type="button">开始搜索</button>
+      <p id="status" class="status" aria-live="polite"></p>
+      <div id="bars" class="bars"></div>
+    </div>
+
+    <style>
+    .solbar{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+    .solbar h2{font-size:22px}
+    .chips{display:flex;flex-wrap:wrap;gap:6px}
+    .chips button{min-width:44px;height:44px;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--bg);font-variant-numeric:tabular-nums;position:relative}
+    .chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .chips button.sp::after{content:"";position:absolute;right:5px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--red)}
+    .chips .more{padding:0 14px}
+    .solhead{margin:14px 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+    .solhead b{font-size:18px}
+    .tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600}
+    .tag.ok{background:var(--blue);color:#fff}
+    .tag.sp{background:var(--red);color:#fff}
+    .steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+    .steps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;padding:8px 6px;border-radius:10px;cursor:pointer}
+    .steps li:hover{background:var(--soft)}
+    .steps .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;border:2px solid var(--rule);color:var(--mute)}
+    .steps li.done .n{background:var(--blue);border-color:var(--blue);color:#fff}
+    .steps li.cur .n{background:var(--red);border-color:var(--red);color:#fff}
+    .steps li.cur{background:var(--soft)}
+    .steps small{display:block;color:var(--mute);font-size:14px}
+    .steps mark{background:var(--yel);color:#15171b;padding:0 6px;border-radius:5px;font-size:13px;font-weight:600;margin-left:6px}
+    .given{margin:10px 0 0;font-size:14px}
+    .empty{padding:18px;border:1px dashed var(--rule);border-radius:12px;color:var(--mute)}
+    </style>
+    <div class="sols">
+      <div class="solbar"><h2>作法</h2><span id="solcount" class="mute"></span></div>
+      <div id="chips" class="chips"></div>
+      <div id="solhead" class="solhead"></div>
+      <ol id="steps" class="steps"></ol>
+      <p id="given" class="given mute"></p>
+    </div>
+  </section>
+</main>
+
+<style>
+.ed{background:#121418;color:#eceef1;padding-block:clamp(28px,4vw,56px)}
+:root[data-theme=dark] .ed{background:#181b21}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ed{background:#181b21}}
+.edg{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.edg{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.ed h2{font-size:clamp(24px,3vw,32px)}
+.ed h3{font-size:16px;margin:18px 0 6px;color:#f2c14a}
+.ed p{margin:8px 0 12px;color:#c9ccd2}
+#src{width:100%;min-height:300px;border:1px solid #2f343d;border-radius:12px;background:#0b0c0f;color:#eceef1;font:16px/1.6 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;padding:12px 14px;resize:vertical;tab-size:2}
+.edbar{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.edbar .go{width:auto;padding:0 22px;height:48px;font-size:16px}
+.ghost{height:48px;padding:0 18px;border-radius:12px;background:transparent;color:#eceef1;border:1px solid #3a404a}
+.errs{margin:12px 0 0;padding:0 0 0 18px;color:#ff8a80}
+.ref{font-size:15px;color:#c9ccd2}
+.ref code,.ref pre{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:14px;color:#eceef1}
+.ref pre{margin:0;padding:10px 12px;background:#0b0c0f;border:1px solid #2f343d;border-radius:10px;overflow-x:auto;line-height:1.6}
+.ref ul{margin:0;padding-left:18px}
+.ref li{margin:3px 0}
+</style>
+<section class="ed" aria-labelledby="edh">
+  <div class="wrap edg">
+    <div>
+      <h2 id="edh">题目描述</h2>
+      <p>每行一句：已知点、已知图形、辅助点和目标。改动会立刻显示在画板上，点“应用并搜索”开始求解。</p>
+      <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" rows="12" aria-label="题目描述"></textarea>
+      <div class="edbar">
+        <button id="apply" class="go" type="button">应用并搜索</button>
+        <button id="reset" class="ghost" type="button">恢复成预设题目</button>
+      </div>
+      <ul id="errs" class="errs"></ul>
+    </div>
+    <div class="ref">
+      <h3>语句</h3>
+<pre>A = (0.2, -0.5)        已知点，作图时可以用
+let M = mid(A, B)      辅助点，只用来描述目标
+segment A B            已知线段（也可写 line、ray）
+circle O A             已知圆：圆心 O，经过 A
+circle O r=1.5         已知圆：给定半径
+target line P Q        目标直线（segment 同义）
+target circle O A      目标圆
+target point M         目标点</pre>
+      <h3>函数</h3>
+      <ul>
+        <li><code>mid(A,B)</code> 中点，<code>along(A,B,t)</code> 按比例取点</li>
+        <li><code>rot(P,O,角度)</code> 绕 O 旋转，<code>scale(P,O,k)</code> 位似</li>
+        <li><code>refl(P,A,B)</code> 关于直线 AB 对称，<code>foot(P,A,B)</code> 垂足</li>
+        <li><code>inter(A,B,C,D)</code> 直线交点，<code>lci</code>、<code>cci</code> 线圆、圆圆交点</li>
+        <li><code>circumcenter</code>、<code>incenter</code>、<code>centroid</code>、<code>orthocenter</code></li>
+        <li><code>tangent(P,O,A,k)</code> 切点，<code>polar(O,r,角度)</code> 极坐标取点</li>
+        <li><code>dist</code>、<code>angle</code>、<code>sqrt</code>、<code>sin</code>、<code>cos</code>（角度制）</li>
+      </ul>
+      <h3>提示</h3>
+      <ul>
+        <li>点可以做加减和数乘，如 <code>P + B - A</code>。中文关键字“目标”“线段”“直线”“射线”“圆”“点”“辅助”也能用。</li>
+        <li>已知点取不规则的坐标，目标用函数从已知点算出。这样每个解都能在挪动已知点后重放，检验是否对一般位置成立。</li>
+        <li>线段和射线只在自身范围内产生交点；搜索范围之外的交点会被忽略。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+.how{background:var(--band);color:#fff;padding-block:clamp(28px,4vw,56px)}
+.how h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+.how ol{margin:0;padding-left:1.3em;display:grid;gap:8px;max-width:78ch}
+.how p{margin:16px 0 0;max-width:78ch;opacity:.88;font-size:15px}
+.how .src{opacity:1;font-size:16px}
+.how a{color:#fff;font-weight:600;text-underline-offset:3px}
+.how code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+</style>
+<footer class="how">
+  <div class="wrap">
+    <h2>它是怎么搜的</h2>
+    <ol>
+      <li>每一层列出所有能画的图形：过两点的直线、以一点为圆心并经过另一点的圆，以及启用的其他工具；画上后自动求出与已有图形的全部交点。</li>
+      <li>迭代加深：先试 1 步，再试 2 步……所以最先找到的作法一定步数最少，并会找出这个步数下的全部作法（最多 200 种）。</li>
+      <li>规范顺序：互不依赖的几步只是先后不同，就只按一种顺序搜，同一组图形不会重复试。</li>
+      <li>下界剪枝：根据目标还差几条线、目标上已有几个点、圆心是否已经出现，估计至少还需要几步，不够就回头。</li>
+      <li>必经点与最后两步：当剩余步数刚好够时，下一步必须经过目标圆的圆心或目标点；最后两步只尝试能让目标画得出来的落笔。</li>
+    </ol>
+    <p class="src">源代码（MIT 许可，欢迎下载、修改）：<a href="https://github.com/lawrencezy/chigui-zuotu">github.com/lawrencezy/chigui-zuotu</a>。下载 <code>docs/index.html</code> 后直接用浏览器打开，不联网也能用。</p>
+    <p>只用直线和圆时，步数就是欧几里得步数（Euclidea 中的 E）；启用中垂线、垂线等工具后，相当于 Euclidea 中的 L 步数。坐标统一缩放后按 10⁻⁹ 判断重合，每个解都会在随机挪动已知点后重放三次：仍然命中目标的标为“一般位置成立”。</p>
+  </div>
+</footer>
+
+<div id="sw" hidden><i style="color:var(--ink)"></i><i style="color:var(--mute)"></i><i style="color:var(--rule)"></i><i style="color:var(--blue)"></i><i style="color:var(--red)"></i><i style="color:var(--yel)"></i><i style="color:var(--bg)"></i></div>
+
+<script>
+/* Ruler-and-compass brute-force search engine.
+   Iterative deepening DFS over sequences of drawn objects, with:
+   - canonical (lexicographic) ordering of independent moves, so each set of objects is tried once
+   - admissible lower bounds from the targets
+   - goal-directed last two levels
+   - explicit stack, so the search can be sliced in time and resumed */
+function engineFactory() {
+  'use strict';
+  const EPS_P = 1e-9;   // two points closer than this are the same point
+  const EPS_ON = 1e-9;  // incidence tolerance
+  const QK = 1e-8;      // quantum for object keys
+  const SLACK = 1e-9;   // tangency slack
+  const MAXO = 32;      // objects are tracked in 32-bit masks
+  const PMAX = 4096;
+  const SDEP = 40;
+  const T = { GIVEN: 0, LINE: 1, CIRCLE: 2, PB: 3, PERP: 4, PAR: 5, ABIS: 6, COMPASS: 7 };
+  const now = (typeof performance !== 'undefined' && performance.now) ? () => performance.now() : () => Date.now();
+
+  function mix(h, v) {
+    h = Math.imul(h ^ v, 0x9E3779B1);
+    h ^= h >>> 16;
+    h = Math.imul(h, 0x85EBCA6B);
+    h ^= h >>> 13;
+    return h | 0;
+  }
+
+  // ---------- plain geometry (allocating) for replay / display ----------
+  function lineThrough(x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, L = Math.sqrt(dx * dx + dy * dy);
+    const a = -dy / L, b = dx / L;
+    return { type: 0, a, b, c: a * x1 + b * y1 };
+  }
+  function intersect(o1, o2) {
+    const out = [];
+    if (o1.type === 0 && o2.type === 0) {
+      const det = o1.a * o2.b - o2.a * o1.b;
+      if (Math.abs(det) < 1e-9) return out;
+      out.push([(o1.c * o2.b - o2.c * o1.b) / det, (o1.a * o2.c - o2.a * o1.c) / det]);
+    } else if (o1.type === 0 || o2.type === 0) {
+      const l = o1.type === 0 ? o1 : o2, k = o1.type === 0 ? o2 : o1;
+      const dist = l.a * k.a + l.b * k.b - l.c;
+      if (Math.abs(dist) > k.c + SLACK) return out;
+      const fx = k.a - dist * l.a, fy = k.b - dist * l.b, h2 = k.c * k.c - dist * dist;
+      if (h2 < 1e-12) out.push([fx, fy]);
+      else { const h = Math.sqrt(h2); out.push([fx - h * l.b, fy + h * l.a], [fx + h * l.b, fy - h * l.a]); }
+    } else {
+      const dx = o2.a - o1.a, dy = o2.b - o1.b, d2 = dx * dx + dy * dy, d = Math.sqrt(d2);
+      if (d < 1e-9) return out;
+      if (d > o1.c + o2.c + SLACK || d < Math.abs(o1.c - o2.c) - SLACK) return out;
+      const a = (o1.c * o1.c - o2.c * o2.c + d2) / (2 * d), h2 = o1.c * o1.c - a * a;
+      const ux = dx / d, uy = dy / d, mx = o1.a + a * ux, my = o1.b + a * uy;
+      if (h2 < 1e-12) out.push([mx, my]);
+      else { const h = Math.sqrt(h2); out.push([mx - h * uy, my + h * ux], [mx + h * uy, my - h * ux]); }
+    }
+    return out.filter(p => inBoundsObj(o1, p[0], p[1]) && inBoundsObj(o2, p[0], p[1]));
+  }
+  function inBoundsObj(o, x, y) {
+    if (o.type !== 0 || !o.bounded) return true;
+    const t = -o.b * x + o.a * y;
+    return t >= o.t0 - EPS_ON && t <= o.t1 + EPS_ON;
+  }
+  function onObj(o, x, y, eps) {
+    eps = eps || EPS_ON;
+    if (o.type === 0) return Math.abs(o.a * x + o.b * y - o.c) < eps && inBoundsObj(o, x, y);
+    return Math.abs(Math.hypot(x - o.a, y - o.b) - o.c) < eps;
+  }
+  function sameObj(o, t, eps) {
+    eps = eps || 1e-8;
+    if (o.type !== t.type) return false;
+    if (o.type === 0) {
+      return (Math.abs(o.a - t.a) + Math.abs(o.b - t.b) + Math.abs(o.c - t.c) < eps) ||
+        (Math.abs(o.a + t.a) + Math.abs(o.b + t.b) + Math.abs(o.c + t.c) < eps);
+    }
+    return Math.abs(o.a - t.a) + Math.abs(o.b - t.b) + Math.abs(o.c - t.c) < eps;
+  }
+  // Build the object a move draws. P(i) -> [x,y] of point i, O(i) -> object i.
+  function buildMove(tool, g, P, O) {
+    if (tool === T.LINE) { const p = P(g[0]), q = P(g[1]); return lineThrough(p[0], p[1], q[0], q[1]); }
+    if (tool === T.CIRCLE) { const o = P(g[0]), q = P(g[1]); return { type: 1, a: o[0], b: o[1], c: Math.hypot(q[0] - o[0], q[1] - o[1]) }; }
+    if (tool === T.PB) {
+      const p = P(g[0]), q = P(g[1]), dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy);
+      const a = dx / L, b = dy / L;
+      return { type: 0, a, b, c: a * (p[0] + q[0]) / 2 + b * (p[1] + q[1]) / 2 };
+    }
+    if (tool === T.PERP) { const l = O(g[0]), p = P(g[1]); const a = -l.b, b = l.a; return { type: 0, a, b, c: a * p[0] + b * p[1] }; }
+    if (tool === T.PAR) { const l = O(g[0]), p = P(g[1]); return { type: 0, a: l.a, b: l.b, c: l.a * p[0] + l.b * p[1] }; }
+    if (tool === T.ABIS) {
+      const p = P(g[0]), v = P(g[1]), q = P(g[2]);
+      let ux = p[0] - v[0], uy = p[1] - v[1]; const lu = Math.hypot(ux, uy); ux /= lu; uy /= lu;
+      let wx = q[0] - v[0], wy = q[1] - v[1]; const lw = Math.hypot(wx, wy); wx /= lw; wy /= lw;
+      let dx = ux + wx, dy = uy + wy; const ld = Math.hypot(dx, dy);
+      if (ld < 1e-9) { dx = -uy; dy = ux; } else { dx /= ld; dy /= ld; }
+      const a = -dy, b = dx;
+      return { type: 0, a, b, c: a * v[0] + b * v[1] };
+    }
+    if (tool === T.COMPASS) {
+      const p = P(g[0]), q = P(g[1]), o = P(g[2]);
+      return { type: 1, a: o[0], b: o[1], c: Math.hypot(q[0] - p[0], q[1] - p[1]) };
+    }
+    throw new Error('unknown tool ' + tool);
+  }
+
+  // ======================================================================
+  function createSearcher(prob, opts) {
+    opts = opts || {};
+    const tools = Object.assign({ line: true, circle: true, pb: false, perp: false, par: false, abis: false, compass: false }, opts.tools || {});
+    const eOnly = !(tools.pb || tools.perp || tools.par || tools.abis || tools.compass);
+    const R = prob.region;
+    const R2 = (R && isFinite(R)) ? R * R : Infinity;
+    const maxDepth = Math.max(1, Math.min(opts.maxDepth || 6, SDEP - 4));
+    const maxSol = opts.maxSolutions || 200;
+    const G = prob.objects.length;
+    if (G + maxDepth > MAXO) throw new Error('已知对象数加最大步数不能超过 32');
+
+    // ---------- keys ----------
+    let HK1 = 0, HK2 = 0;
+    function keyLine(a, b, c) {
+      let qa = Math.round(a / QK), qb = Math.round(b / QK), qc = Math.round(c / QK);
+      if (qa < 0 || (qa === 0 && qb < 0)) { qa = -qa; qb = -qb; qc = -qc; }
+      HK1 = mix(mix(mix(0x1B873593, qa), qb), qc);
+      HK2 = mix(mix(mix(0x5BD1E995, qc), qa), qb);
+    }
+    function keyCircle(x, y, r) {
+      const qx = Math.round(x / QK), qy = Math.round(y / QK), qr = Math.round(r / QK);
+      HK1 = mix(mix(mix(0x27D4EB2F, qx), qy), qr);
+      HK2 = mix(mix(mix(0x165667B1, qr), qx), qy);
+    }
+    const keyOf = (h1, h2) => (h1 >>> 0) * 2097152 + (h2 >>> 11);
+
+    // ---------- objects ----------
+    const oType = new Int8Array(MAXO), oBnd = new Int8Array(MAXO);
+    const oA = new Float64Array(MAXO), oB = new Float64Array(MAXO), oC = new Float64Array(MAXO);
+    const oT0 = new Float64Array(MAXO), oT1 = new Float64Array(MAXO);
+    const oH1 = new Int32Array(MAXO), oH2 = new Int32Array(MAXO), oKey = new Float64Array(MAXO);
+    const oStep = new Int32Array(MAXO), oTool = new Int8Array(MAXO);
+    const oG0 = new Int32Array(MAXO), oG1 = new Int32Array(MAXO), oG2 = new Int32Array(MAXO);
+    let nO = 0, fullBits = 0;
+
+    // ---------- points ----------
+    const pX = new Float64Array(PMAX), pY = new Float64Array(PMAX);
+    const pStep = new Int32Array(PMAX), pMask = new Int32Array(PMAX), pCM = new Int32Array(PMAX);
+    const pSA = new Int16Array(PMAX), pSB = new Int16Array(PMAX), pGiv = new Int16Array(PMAX);
+    let nP = 0;
+
+    // ---------- targets ----------
+    const NT = prob.targets.length;
+    const tKind = new Int8Array(NT), tA = new Float64Array(NT), tB = new Float64Array(NT), tC = new Float64Array(NT);
+    const tSat = new Int32Array(NT).fill(-1);
+    for (let i = 0; i < NT; i++) { const t = prob.targets[i]; tKind[i] = t.kind; tA[i] = t.a; tB[i] = t.b; tC[i] = t.c || 0; }
+
+    // ---------- save / undo ----------
+    const sNP = new Int32Array(SDEP), sNO = new Int32Array(SDEP), sFB = new Int32Array(SDEP);
+    function save(s) { sNP[s] = nP; sNO[s] = nO; sFB[s] = fullBits; }
+    function undo(s) {
+      nP = sNP[s]; nO = sNO[s]; fullBits = sFB[s];
+      for (let t = 0; t < NT; t++) if (tSat[t] === s) tSat[t] = -1;
+    }
+
+    // ---------- candidate pool ----------
+    let PC = 1 << 15;
+    let cTool = new Int8Array(PC), cType = new Int8Array(PC);
+    let cG0 = new Int32Array(PC), cG1 = new Int32Array(PC), cG2 = new Int32Array(PC);
+    let cA = new Float64Array(PC), cB = new Float64Array(PC), cC = new Float64Array(PC);
+    let cH1 = new Int32Array(PC), cH2 = new Int32Array(PC), cKey = new Float64Array(PC), cD = new Int32Array(PC);
+    function growPool(need) {
+      let n = PC; while (n < need) n *= 2;
+      const g = (A) => { const B = new A.constructor(n); B.set(A); return B; };
+      cTool = g(cTool); cType = g(cType); cG0 = g(cG0); cG1 = g(cG1); cG2 = g(cG2);
+      cA = g(cA); cB = g(cB); cC = g(cC); cH1 = g(cH1); cH2 = g(cH2); cKey = g(cKey); cD = g(cD);
+      PC = n;
+    }
+    let poolTop = 0, genBase = 0, genCnt = 0, overflow = false;
+
+    // ---------- hash table (generation-stamped, cleared in O(1)) ----------
+    const HB = 19, HS = 1 << HB, HM = HS - 1, HLIM = (HS * 0.7) | 0;
+    const hGen = new Int32Array(HS), hK1 = new Int32Array(HS), hK2 = new Int32Array(HS), hVal = new Int32Array(HS);
+    let curGen = 0, hSlot = 0, hCount = 0;
+    function hFind(h1, h2) {
+      let s = (h1 ^ Math.imul(h2, 0x2545F491)) & HM;
+      while (hGen[s] === curGen) {
+        if (hK1[s] === h1 && hK2[s] === h2) { hSlot = s; return hVal[s]; }
+        s = (s + 1) & HM;
+      }
+      hSlot = s; return -2;
+    }
+    function hPut(h1, h2, v) { const s = hSlot; hGen[s] = curGen; hK1[s] = h1; hK2[s] = h2; hVal[s] = v; hCount++; }
+    function hClear() { curGen++; hCount = 0; if (curGen > 0x7FFFFFF0) { hGen.fill(0); curGen = 1; } }
+
+    function offer(tool, type, g0, g1, g2, a, b, c, d) {
+      const v = hFind(HK1, HK2);
+      if (v === -2) {
+        if (hCount >= HLIM) { overflow = true; return; }
+        hPut(HK1, HK2, genCnt);
+        const i = genBase + genCnt;
+        if (i >= PC) growPool(i + 1);
+        cTool[i] = tool; cType[i] = type; cG0[i] = g0; cG1[i] = g1; cG2[i] = g2;
+        cA[i] = a; cB[i] = b; cC[i] = c; cH1[i] = HK1; cH2[i] = HK2; cKey[i] = keyOf(HK1, HK2); cD[i] = d;
+        genCnt++;
+      } else if (v >= 0) {
+        const i = genBase + v;
+        if (d < cD[i]) cD[i] = d;
+      }
+    }
+    function copyC(r, w) {
+      cTool[w] = cTool[r]; cType[w] = cType[r]; cG0[w] = cG0[r]; cG1[w] = cG1[r]; cG2[w] = cG2[r];
+      cA[w] = cA[r]; cB[w] = cB[r]; cC[w] = cC[r]; cH1[w] = cH1[r]; cH2[w] = cH2[r]; cKey[w] = cKey[r]; cD[w] = cD[r];
+    }
+
+    // ---------- geometry on state ----------
+    const IX = new Float64Array(2), IY = new Float64Array(2);
+    function interLL(a1, b1, c1, a2, b2, c2) {
+      const det = a1 * b2 - a2 * b1;
+      if (Math.abs(det) < 1e-9) return 0;
+      IX[0] = (c1 * b2 - c2 * b1) / det; IY[0] = (a1 * c2 - a2 * c1) / det; return 1;
+    }
+    function interLC(a, b, c, cx, cy, r) {
+      const dist = a * cx + b * cy - c;
+      if (Math.abs(dist) > r + SLACK) return 0;
+      const fx = cx - dist * a, fy = cy - dist * b, h2 = r * r - dist * dist;
+      if (h2 < 1e-12) { IX[0] = fx; IY[0] = fy; return 1; }
+      const h = Math.sqrt(h2);
+      IX[0] = fx - h * b; IY[0] = fy + h * a; IX[1] = fx + h * b; IY[1] = fy - h * a; return 2;
+    }
+    function interCC(x1, y1, r1, x2, y2, r2) {
+      const dx = x2 - x1, dy = y2 - y1, d2 = dx * dx + dy * dy, d = Math.sqrt(d2);
+      if (d < 1e-9) return 0;
+      if (d > r1 + r2 + SLACK || d < Math.abs(r1 - r2) - SLACK) return 0;
+      const a = (r1 * r1 - r2 * r2 + d2) / (2 * d), h2 = r1 * r1 - a * a;
+      const ux = dx / d, uy = dy / d, mx = x1 + a * ux, my = y1 + a * uy;
+      if (h2 < 1e-12) { IX[0] = mx; IY[0] = my; return 1; }
+      const h = Math.sqrt(h2);
+      IX[0] = mx - h * uy; IY[0] = my + h * ux; IX[1] = mx + h * uy; IY[1] = my - h * ux; return 2;
+    }
+    function inBnd(o, x, y) {
+      const t = -oB[o] * x + oA[o] * y;
+      return t >= oT0[o] - EPS_ON && t <= oT1[o] + EPS_ON;
+    }
+    function interObj(o1, o2) {
+      let n;
+      const t1 = oType[o1], t2 = oType[o2];
+      if (t1 === 0 && t2 === 0) n = interLL(oA[o1], oB[o1], oC[o1], oA[o2], oB[o2], oC[o2]);
+      else if (t1 === 0) n = interLC(oA[o1], oB[o1], oC[o1], oA[o2], oB[o2], oC[o2]);
+      else if (t2 === 0) n = interLC(oA[o2], oB[o2], oC[o2], oA[o1], oB[o1], oC[o1]);
+      else n = interCC(oA[o1], oB[o1], oC[o1], oA[o2], oB[o2], oC[o2]);
+      if (n && (oBnd[o1] || oBnd[o2])) {
+        let k = 0;
+        for (let i = 0; i < n; i++) {
+          if (oBnd[o1] && !inBnd(o1, IX[i], IY[i])) continue;
+          if (oBnd[o2] && !inBnd(o2, IX[i], IY[i])) continue;
+          IX[k] = IX[i]; IY[k] = IY[i]; k++;
+        }
+        n = k;
+      }
+      return n;
+    }
+    function isOn(o, x, y) {
+      if (oType[o] === 0) {
+        const a = oA[o], b = oB[o];
+        if (Math.abs(a * x + b * y - oC[o]) > EPS_ON) return false;
+        if (oBnd[o]) { const t = -b * x + a * y; if (t < oT0[o] - EPS_ON || t > oT1[o] + EPS_ON) return false; }
+        return true;
+      }
+      const dx = x - oA[o], dy = y - oB[o];
+      return Math.abs(Math.sqrt(dx * dx + dy * dy) - oC[o]) <= EPS_ON;
+    }
+    function onParams(type, a, b, c, x, y) {
+      if (type === 0) return Math.abs(a * x + b * y - c) < EPS_ON;
+      const dx = x - a, dy = y - b;
+      return Math.abs(Math.sqrt(dx * dx + dy * dy) - c) < EPS_ON;
+    }
+    function onAnyObj(x, y) { for (let o = 0; o < nO; o++) if (isOn(o, x, y)) return true; return false; }
+    function findPoint(x, y) {
+      for (let p = 0; p < nP; p++) if (Math.abs(pX[p] - x) < EPS_P && Math.abs(pY[p] - y) < EPS_P) return p;
+      return -1;
+    }
+    function addPoint(x, y, step, sa, sb, given) {
+      if (given < 0 && x * x + y * y > R2) return -1;
+      if (findPoint(x, y) >= 0) return -1;
+      if (nP >= PMAX) return -1;
+      const p = nP++;
+      pX[p] = x; pY[p] = y; pStep[p] = step; pSA[p] = sa; pSB[p] = sb; pGiv[p] = given;
+      let m = 0, cm = 0;
+      for (let o = 0; o < nO; o++) {
+        if (isOn(o, x, y)) m |= (1 << o);
+        if (oType[o] === 1 && Math.abs(oA[o] - x) < EPS_P && Math.abs(oB[o] - y) < EPS_P) cm |= (1 << o);
+      }
+      pMask[p] = m; pCM[p] = cm;
+      for (let t = 0; t < NT; t++) {
+        if (tKind[t] === 2 && tSat[t] < 0 && Math.abs(tA[t] - x) < EPS_P && Math.abs(tB[t] - y) < EPS_P) tSat[t] = step;
+      }
+      return p;
+    }
+    function sameAsTarget(t, type, a, b, c) {
+      if (tKind[t] !== type) return false;
+      if (type === 0) {
+        return (Math.abs(a - tA[t]) + Math.abs(b - tB[t]) + Math.abs(c - tC[t]) < 1e-8) ||
+          (Math.abs(a + tA[t]) + Math.abs(b + tB[t]) + Math.abs(c + tC[t]) < 1e-8);
+      }
+      return Math.abs(a - tA[t]) + Math.abs(b - tB[t]) + Math.abs(c - tC[t]) < 1e-8;
+    }
+    let nodes = 0;
+    function addObject(type, a, b, c, bnd, t0, t1, step, tool, g0, g1, g2, h1, h2) {
+      const o = nO++;
+      oType[o] = type; oA[o] = a; oB[o] = b; oC[o] = c; oBnd[o] = bnd; oT0[o] = t0; oT1[o] = t1;
+      oH1[o] = h1; oH2[o] = h2; oKey[o] = keyOf(h1, h2); oStep[o] = step;
+      oTool[o] = tool; oG0[o] = g0; oG1[o] = g1; oG2[o] = g2;
+      const bit = 1 << o, nb = ~bit;
+      if (type === 0 && !bnd) fullBits |= bit; else fullBits &= nb;
+      for (let p = 0; p < nP; p++) {
+        if (isOn(o, pX[p], pY[p])) pMask[p] |= bit; else pMask[p] &= nb;
+        if (type === 1 && Math.abs(a - pX[p]) < EPS_P && Math.abs(b - pY[p]) < EPS_P) pCM[p] |= bit; else pCM[p] &= nb;
+      }
+      for (let q = 0; q < o; q++) {
+        const n = interObj(q, o);
+        for (let i = 0; i < n; i++) addPoint(IX[i], IY[i], step, q, o, -1);
+      }
+      if (!bnd) {
+        for (let t = 0; t < NT; t++) if (tSat[t] < 0 && tKind[t] === type && sameAsTarget(t, type, a, b, c)) tSat[t] = step;
+      }
+      return o;
+    }
+    function applyCand(ci, step) {
+      nodes++;
+      addObject(cType[ci], cA[ci], cB[ci], cC[ci], 0, -Infinity, Infinity, step, cTool[ci], cG0[ci], cG1[ci], cG2[ci], cH1[ci], cH2[ci]);
+    }
+    function allSat() { for (let t = 0; t < NT; t++) if (tSat[t] < 0) return false; return true; }
+
+    // ---------- initial state ----------
+    for (let i = 0; i < prob.points.length; i++) addPoint(prob.points[i].x, prob.points[i].y, 0, -1, -1, i);
+    for (let i = 0; i < G; i++) {
+      const ob = prob.objects[i];
+      if (ob.type === 0) keyLine(ob.a, ob.b, ob.c); else keyCircle(ob.a, ob.b, ob.c);
+      if (ob.bounded) {
+        HK1 = mix(mix(HK1, 0x51ED27 + (isFinite(ob.t0) ? Math.round(ob.t0 / QK) : 7)), isFinite(ob.t1) ? Math.round(ob.t1 / QK) : 11);
+        HK2 = mix(mix(HK2, 0x3C6EF3 + (isFinite(ob.t1) ? Math.round(ob.t1 / QK) : 13)), isFinite(ob.t0) ? Math.round(ob.t0 / QK) : 17);
+      }
+      addObject(ob.type, ob.a, ob.b, ob.c, ob.bounded ? 1 : 0, ob.bounded ? ob.t0 : -Infinity, ob.bounded ? ob.t1 : Infinity, 0, T.GIVEN, i, -1, -1, HK1, HK2);
+    }
+    const init = { nP, nO, fullBits, tSat: tSat.slice() };
+    const initMasks = { m: pMask.slice(0, nP), c: pCM.slice(0, nP) };
+    function restoreInitial() {
+      nP = init.nP; nO = init.nO; fullBits = init.fullBits; tSat.set(init.tSat);
+      pMask.set(initMasks.m); pCM.set(initMasks.c);
+    }
+
+    // ---------- candidate generation ----------
+    const MK = new Float64Array(SDEP + 1);
+    // Generate the moves available now. With must > 0, only moves through the first `must`
+    // points of MPX/MPY (plus drawable target objects) are kept.
+    function passMust(type, a, b, c, must) {
+      for (let s = 0; s < must; s++) if (!onParams(type, a, b, c, MPX[s], MPY[s])) return false;
+      return true;
+    }
+    function gen(depth, must) {
+      must = must || 0;
+      hClear();
+      genBase = poolTop; genCnt = 0;
+      for (let o = 0; o < nO; o++) if (hFind(oH1[o], oH2[o]) === -2) hPut(oH1[o], oH2[o], -1);
+      const live = nO >= 32 ? -1 : ((1 << nO) - 1);
+      const fl = fullBits & live;
+      const n = nP;
+      const mx = must ? MPX[0] : 0, my = must ? MPY[0] : 0;
+      if (tools.line) {
+        for (let j = 1; j < n; j++) {
+          const xj = pX[j], yj = pY[j], mj = pMask[j] & fl, sj = pStep[j];
+          for (let i = 0; i < j; i++) {
+            if (pMask[i] & mj) continue;
+            const dx = xj - pX[i], dy = yj - pY[i];
+            const L = Math.sqrt(dx * dx + dy * dy);
+            if (must && Math.abs(dx * (my - pY[i]) - dy * (mx - pX[i])) > EPS_ON * L) continue;
+            const a = -dy / L, b = dx / L, c = a * xj + b * yj;
+            if (must > 1 && !passMust(0, a, b, c, must)) continue;
+            keyLine(a, b, c);
+            const si = pStep[i];
+            offer(T.LINE, 0, i, j, -1, a, b, c, sj > si ? sj : si);
+          }
+        }
+      }
+      if (tools.circle) {
+        for (let i = 0; i < n; i++) {
+          const xi = pX[i], yi = pY[i], cmi = pCM[i] & live, si = pStep[i];
+          const rm = must ? Math.sqrt((mx - xi) * (mx - xi) + (my - yi) * (my - yi)) : 0;
+          for (let j = 0; j < n; j++) {
+            if (j === i || (cmi & pMask[j])) continue;
+            const dx = pX[j] - xi, dy = pY[j] - yi;
+            const r = Math.sqrt(dx * dx + dy * dy);
+            if (must && (Math.abs(r - rm) > EPS_ON || (must > 1 && !passMust(1, xi, yi, r, must)))) continue;
+            keyCircle(xi, yi, r);
+            const sj = pStep[j];
+            offer(T.CIRCLE, 1, i, j, -1, xi, yi, r, sj > si ? sj : si);
+          }
+        }
+      }
+      if (tools.pb) {
+        for (let j = 1; j < n; j++) {
+          const xj = pX[j], yj = pY[j], sj = pStep[j];
+          for (let i = 0; i < j; i++) {
+            const dx = xj - pX[i], dy = yj - pY[i];
+            const L = Math.sqrt(dx * dx + dy * dy);
+            const a = dx / L, b = dy / L, c = a * (xj + pX[i]) / 2 + b * (yj + pY[i]) / 2;
+            if (must && !passMust(0, a, b, c, must)) continue;
+            keyLine(a, b, c);
+            const si = pStep[i];
+            offer(T.PB, 0, i, j, -1, a, b, c, sj > si ? sj : si);
+          }
+        }
+      }
+      if (tools.perp || tools.par) {
+        for (let o = 0; o < nO; o++) {
+          if (oType[o] !== 0) continue;
+          const la = oA[o], lb = oB[o], lc = oC[o], so = oStep[o];
+          for (let p = 0; p < n; p++) {
+            const x = pX[p], y = pY[p], sp = pStep[p], d = sp > so ? sp : so;
+            if (tools.perp) {
+              const a = -lb, b = la, c = a * x + b * y;
+              if (!must || passMust(0, a, b, c, must)) { keyLine(a, b, c); offer(T.PERP, 0, o, p, -1, a, b, c, d); }
+            }
+            if (tools.par) {
+              const c = la * x + lb * y;
+              if (Math.abs(c - lc) > EPS_ON && (!must || passMust(0, la, lb, c, must))) { keyLine(la, lb, c); offer(T.PAR, 0, o, p, -1, la, lb, c, d); }
+            }
+          }
+        }
+      }
+      if (tools.abis) {
+        for (let v = 0; v < n; v++) {
+          const vx = pX[v], vy = pY[v], sv = pStep[v];
+          for (let p = 0; p < n; p++) {
+            if (p === v) continue;
+            let ux = pX[p] - vx, uy = pY[p] - vy; const lu = Math.sqrt(ux * ux + uy * uy); ux /= lu; uy /= lu;
+            const sp = pStep[p] > sv ? pStep[p] : sv;
+            for (let q = p + 1; q < n; q++) {
+              if (q === v) continue;
+              let wx = pX[q] - vx, wy = pY[q] - vy; const lw = Math.sqrt(wx * wx + wy * wy); wx /= lw; wy /= lw;
+              let dx = ux + wx, dy = uy + wy; const ld = Math.sqrt(dx * dx + dy * dy);
+              if (ld < 1e-9) { dx = -uy; dy = ux; } else { dx /= ld; dy /= ld; }
+              const a = -dy, b = dx, c = a * vx + b * vy;
+              if (must && !passMust(0, a, b, c, must)) continue;
+              keyLine(a, b, c);
+              const sq = pStep[q];
+              offer(T.ABIS, 0, p, v, q, a, b, c, sq > sp ? sq : sp);
+            }
+          }
+        }
+      }
+      if (tools.compass) {
+        for (let p = 0; p < n; p++) {
+          for (let q = p + 1; q < n; q++) {
+            const dx = pX[q] - pX[p], dy = pY[q] - pY[p];
+            const r = Math.sqrt(dx * dx + dy * dy);
+            const spq = pStep[p] > pStep[q] ? pStep[p] : pStep[q];
+            for (let o = 0; o < n; o++) {
+              if (must && !passMust(1, pX[o], pY[o], r, must)) continue;
+              keyCircle(pX[o], pY[o], r);
+              offer(T.COMPASS, 1, p, q, o, pX[o], pY[o], r, pStep[o] > spq ? pStep[o] : spq);
+            }
+          }
+        }
+      }
+      if (must) {
+        // target objects stay allowed even when they miss the must-pass points
+        for (let t = 0; t < NT; t++) {
+          if (tSat[t] >= 0 || tKind[t] === 2 || !drawable(t)) continue;
+          if (tKind[t] === 0) keyLine(tA[t], tB[t], tC[t]); else keyCircle(tA[t], tB[t], tC[t]);
+          offer(DT, tKind[t], DG0, DG1, DG2, tA[t], tB[t], tC[t], depth);
+        }
+      }
+      // canonical order: a move that could have been made right after step d must have a
+      // larger key than every move made after step d
+      MK[depth] = -1;
+      for (let s = depth; s >= 1; s--) { const k = oKey[G + s - 1]; MK[s - 1] = k > MK[s] ? k : MK[s]; }
+      let w = genBase;
+      const end = genBase + genCnt;
+      for (let r = genBase; r < end; r++) {
+        if (cKey[r] > MK[cD[r]]) { if (w !== r) copyC(r, w); w++; }
+      }
+      return w - genBase;
+    }
+
+    // ---------- target helpers ----------
+    const SX = new Float64Array(256), SY = new Float64Array(256);
+    function countOnT(t) {
+      let c = 0;
+      if (tKind[t] === 0) {
+        const a = tA[t], b = tB[t], cc = tC[t];
+        for (let p = 0; p < nP; p++) if (Math.abs(a * pX[p] + b * pY[p] - cc) < EPS_ON) c++;
+      } else {
+        const x = tA[t], y = tB[t], r = tC[t];
+        for (let p = 0; p < nP; p++) { const dx = pX[p] - x, dy = pY[p] - y; if (Math.abs(Math.sqrt(dx * dx + dy * dy) - r) < EPS_ON) c++; }
+      }
+      return c;
+    }
+    // points where target t meets an existing object but which are not points yet
+    function potential(t, maxCount) {
+      let ns = 0;
+      const k = tKind[t];
+      for (let o = 0; o < nO && ns < maxCount; o++) {
+        let n;
+        if (k === 0) n = oType[o] === 0 ? interLL(tA[t], tB[t], tC[t], oA[o], oB[o], oC[o]) : interLC(tA[t], tB[t], tC[t], oA[o], oB[o], oC[o]);
+        else n = oType[o] === 0 ? interLC(oA[o], oB[o], oC[o], tA[t], tB[t], tC[t]) : interCC(tA[t], tB[t], tC[t], oA[o], oB[o], oC[o]);
+        for (let i = 0; i < n && ns < maxCount; i++) {
+          const x = IX[i], y = IY[i];
+          if (oBnd[o] && !inBnd(o, x, y)) continue;
+          if (x * x + y * y > R2) continue;
+          if (findPoint(x, y) >= 0) continue;
+          let dup = false;
+          for (let s = 0; s < ns; s++) if (Math.abs(SX[s] - x) < EPS_P && Math.abs(SY[s] - y) < EPS_P) { dup = true; break; }
+          if (dup) continue;
+          SX[ns] = x; SY[ns] = y; ns++;
+        }
+      }
+      return ns;
+    }
+    // Lower bound of moves for one target object, line and circle tools only.
+    function bE(t) {
+      if (tKind[t] === 0) {
+        const c = countOnT(t);
+        if (c >= 2) return 1;
+        const s = potential(t, 2);
+        if (c === 1) return s >= 1 ? 2 : 3;
+        return s >= 2 ? 2 : 3;
+      }
+      const cen = findPoint(tA[t], tB[t]);
+      const c = countOnT(t);
+      if (cen >= 0) return c >= 1 ? 1 : (potential(t, 1) >= 1 ? 2 : 3);
+      if (onAnyObj(tA[t], tB[t])) return (c >= 1 || potential(t, 1) >= 1) ? 2 : 3;
+      return 3;
+    }
+    let DT = 0, DG0 = -1, DG1 = -1, DG2 = -1;
+    // Can target object t be drawn with one move? Sets DT/DG* to a derivation.
+    function drawable(t) {
+      if (tKind[t] === 0) {
+        const a = tA[t], b = tB[t], c = tC[t];
+        let p1 = -1, p2 = -1;
+        for (let p = 0; p < nP; p++) {
+          if (Math.abs(a * pX[p] + b * pY[p] - c) < EPS_ON) { if (p1 < 0) p1 = p; else { p2 = p; break; } }
+        }
+        if (tools.line && p2 >= 0) { DT = T.LINE; DG0 = p1; DG1 = p2; DG2 = -1; return true; }
+        if (p1 >= 0 && (tools.perp || tools.par)) {
+          for (let o = 0; o < nO; o++) {
+            if (oType[o] !== 0) continue;
+            if (tools.perp && Math.abs(oA[o] * a + oB[o] * b) < 1e-9) { DT = T.PERP; DG0 = o; DG1 = p1; DG2 = -1; return true; }
+            if (tools.par && Math.abs(oA[o] * b - oB[o] * a) < 1e-9 && Math.abs(oA[o] * pX[p1] + oB[o] * pY[p1] - oC[o]) > EPS_ON) {
+              DT = T.PAR; DG0 = o; DG1 = p1; DG2 = -1; return true;
+            }
+          }
+        }
+        if (tools.pb) {
+          for (let p = 0; p < nP; p++) {
+            const dist = a * pX[p] + b * pY[p] - c;
+            if (Math.abs(dist) < EPS_ON) continue;
+            const q = findPoint(pX[p] - 2 * dist * a, pY[p] - 2 * dist * b);
+            if (q >= 0) { DT = T.PB; DG0 = p < q ? p : q; DG1 = p < q ? q : p; DG2 = -1; return true; }
+          }
+        }
+        if (tools.abis && p1 >= 0) {
+          for (let v = 0; v < nP; v++) {
+            if (Math.abs(a * pX[v] + b * pY[v] - c) >= EPS_ON) continue;
+            const vx = pX[v], vy = pY[v];
+            for (let p = 0; p < nP; p++) {
+              if (p === v) continue;
+              const dist = a * pX[p] + b * pY[p] - c;
+              if (Math.abs(dist) < EPS_ON) continue;
+              const rx = pX[p] - 2 * dist * a - vx, ry = pY[p] - 2 * dist * b - vy;
+              const rl = Math.sqrt(rx * rx + ry * ry);
+              for (let q = 0; q < nP; q++) {
+                if (q === v || q === p) continue;
+                const qx = pX[q] - vx, qy = pY[q] - vy;
+                if (Math.abs(rx * qy - ry * qx) / rl < EPS_ON && rx * qx + ry * qy > 0) {
+                  DT = T.ABIS; DG0 = p < q ? p : q; DG1 = v; DG2 = p < q ? q : p; return true;
+                }
+              }
+            }
+          }
+        }
+        return false;
+      }
+      const cx = tA[t], cy = tB[t], r = tC[t];
+      const ci = findPoint(cx, cy);
+      if (ci < 0) return false;
+      if (tools.circle) {
+        for (let p = 0; p < nP; p++) {
+          const dx = pX[p] - cx, dy = pY[p] - cy;
+          if (Math.abs(Math.sqrt(dx * dx + dy * dy) - r) < EPS_ON) { DT = T.CIRCLE; DG0 = ci; DG1 = p; DG2 = -1; return true; }
+        }
+      }
+      if (tools.compass) {
+        for (let p = 0; p < nP; p++) for (let q = p + 1; q < nP; q++) {
+          const dx = pX[q] - pX[p], dy = pY[q] - pY[p];
+          if (Math.abs(Math.sqrt(dx * dx + dy * dy) - r) < EPS_ON) { DT = T.COMPASS; DG0 = p; DG1 = q; DG2 = ci; return true; }
+        }
+      }
+      return false;
+    }
+    // Points that must become intersections: unsat target points, and centres of unsat
+    // target circles (a circle is drawn about an existing centre). Each needs two objects
+    // through it. Fills MPX/MPY with points every remaining auxiliary move must pass through.
+    let nMust = 0;
+    const MPX = new Float64Array(64), MPY = new Float64Array(64);
+    function reqBound(r, uo) {
+      let h = 0;
+      nMust = 0;
+      for (let t = 0; t < NT; t++) {
+        if (tSat[t] >= 0 || tKind[t] === 0) continue;
+        const x = tA[t], y = tB[t];
+        if (tKind[t] === 1 && findPoint(x, y) >= 0) continue;
+        let k = 0;
+        for (let o = 0; o < nO && k < 2; o++) if (isOn(o, x, y)) k++;
+        const need = 2 - k;
+        let uX = 0;
+        for (let u = 0; u < NT; u++) {
+          if (tSat[u] >= 0 || tKind[u] === 2 || u === t) continue;
+          if (onParams(tKind[u], tA[u], tB[u], tC[u], x, y)) uX++;
+        }
+        const aux = need - uX;
+        const b = uo + (aux > 0 ? aux : 0);
+        if (b > h) h = b;
+        if (aux > 0 && b === r && nMust < 64) { MPX[nMust] = x; MPY[nMust] = y; nMust++; }
+      }
+      return h;
+    }
+    function bound(r, detailed) {
+      let uo = 0, ptB = 0, any = false;
+      for (let t = 0; t < NT; t++) {
+        if (tSat[t] >= 0) continue;
+        any = true;
+        if (tKind[t] === 2) { const b = onAnyObj(tA[t], tB[t]) ? 1 : 2; if (b > ptB) ptB = b; } else uo++;
+      }
+      nMust = 0;
+      if (!any) return 0;
+      let h = uo > ptB ? uo : ptB;
+      if (uo > 0 && (detailed || r <= uo + 2)) {
+        let anyDr = false, mb = 0;
+        for (let t = 0; t < NT; t++) {
+          if (tSat[t] >= 0 || tKind[t] === 2) continue;
+          const b = eOnly ? bE(t) : (drawable(t) ? 1 : 2);
+          if (b === 1) anyDr = true;
+          if (b > mb) mb = b;
+        }
+        if (!anyDr && uo + 1 > h) h = uo + 1;
+        if (mb > h) h = mb;
+      }
+      if (h <= r) { const rb = reqBound(r, uo); if (rb > h) h = rb; }
+      return h;
+    }
+    // ---------- solutions ----------
+    const seen = new Set();
+    let pending = [], totalSol = 0;
+    function record() {
+      const ks = [];
+      for (let o = G; o < nO; o++) ks.push(oKey[o]);
+      ks.sort((x, y) => x - y);
+      const sig = ks.join(',');
+      if (seen.has(sig)) return;
+      seen.add(sig);
+      totalSol++;
+      const steps = [];
+      for (let o = G; o < nO; o++) steps.push({ tool: oTool[o], type: oType[o], a: oA[o], b: oB[o], c: oC[o], g: [oG0[o], oG1[o], oG2[o]] });
+      const points = new Array(nP);
+      for (let p = 0; p < nP; p++) points[p] = [pX[p], pY[p], pStep[p], pSA[p], pSB[p], pGiv[p]];
+      pending.push({ id: totalSol, steps, points });
+    }
+
+    // ---------- last move ----------
+    function tryFinal(step, tool, type, g0, g1, g2, a, b, c, h1, h2) {
+      for (let t = 0; t < NT; t++) {
+        if (tSat[t] >= 0) continue;
+        if (tKind[t] !== 2 || !onParams(type, a, b, c, tA[t], tB[t])) return;
+      }
+      nodes++;
+      save(step);
+      addObject(type, a, b, c, 0, -Infinity, Infinity, step, tool, g0, g1, g2, h1, h2);
+      if (allSat()) record();
+      undo(step);
+    }
+    function finishPointsE(d) {
+      const step = d + 1;
+      let t0 = -1;
+      for (let t = 0; t < NT; t++) if (tSat[t] < 0) { t0 = t; break; }
+      const X = tA[t0], Y = tB[t0];
+      const live = nO >= 32 ? -1 : ((1 << nO) - 1);
+      const fl = fullBits & live;
+      hClear();
+      if (tools.line) {
+        for (let j = 1; j < nP; j++) {
+          const xj = pX[j], yj = pY[j], mj = pMask[j] & fl;
+          for (let i = 0; i < j; i++) {
+            if (pMask[i] & mj) continue;
+            const dx = xj - pX[i], dy = yj - pY[i];
+            const L = Math.sqrt(dx * dx + dy * dy);
+            if (Math.abs(dx * (Y - pY[i]) - dy * (X - pX[i])) / L > EPS_ON) continue;
+            const a = -dy / L, b = dx / L, c = a * xj + b * yj;
+            keyLine(a, b, c);
+            if (hFind(HK1, HK2) !== -2) continue;
+            hPut(HK1, HK2, 0);
+            tryFinal(step, T.LINE, 0, i, j, -1, a, b, c, HK1, HK2);
+          }
+        }
+      }
+      if (tools.circle) {
+        for (let i = 0; i < nP; i++) {
+          const xi = pX[i], yi = pY[i], cmi = pCM[i] & live;
+          const rx = Math.sqrt((X - xi) * (X - xi) + (Y - yi) * (Y - yi));
+          for (let j = 0; j < nP; j++) {
+            if (j === i || (cmi & pMask[j])) continue;
+            const dx = pX[j] - xi, dy = pY[j] - yi, r = Math.sqrt(dx * dx + dy * dy);
+            if (Math.abs(r - rx) > EPS_ON) continue;
+            keyCircle(xi, yi, r);
+            tryFinal(step, T.CIRCLE, 1, i, j, -1, xi, yi, r, HK1, HK2);
+            break;
+          }
+        }
+      }
+    }
+    function finishPointsGeneric(d) {
+      const step = d + 1;
+      const base = poolTop;
+      const cnt = gen(d);
+      poolTop = base + cnt;
+      for (let ci = base; ci < base + cnt; ci++) {
+        let ok = true;
+        for (let t = 0; t < NT; t++) {
+          if (tSat[t] >= 0) continue;
+          if (!onParams(cType[ci], cA[ci], cB[ci], cC[ci], tA[t], tB[t])) { ok = false; break; }
+        }
+        if (!ok) continue;
+        save(step); applyCand(ci, step);
+        if (allSat()) record();
+        undo(step);
+      }
+      poolTop = base;
+    }
+    // one move left
+    function finishOne(d) {
+      const step = d + 1;
+      let nuo = 0, uo = -1, nup = 0;
+      for (let t = 0; t < NT; t++) {
+        if (tSat[t] >= 0) continue;
+        if (tKind[t] === 2) nup++; else { nuo++; uo = t; }
+      }
+      if (nuo + nup === 0 || nuo >= 2) return;
+      if (nuo === 1) {
+        for (let t = 0; t < NT; t++) {
+          if (tSat[t] >= 0 || tKind[t] !== 2) continue;
+          const x = tA[t], y = tB[t];
+          if (!onParams(tKind[uo], tA[uo], tB[uo], tC[uo], x, y) || !onAnyObj(x, y)) return;
+        }
+        if (!drawable(uo)) return;
+        nodes++;
+        save(step);
+        if (tKind[uo] === 0) keyLine(tA[uo], tB[uo], tC[uo]); else keyCircle(tA[uo], tB[uo], tC[uo]);
+        addObject(tKind[uo], tA[uo], tB[uo], tC[uo], 0, -Infinity, Infinity, step, DT, DG0, DG1, DG2, HK1, HK2);
+        if (allSat()) record();
+        undo(step);
+        return;
+      }
+      for (let t = 0; t < NT; t++) if (tSat[t] < 0 && !onAnyObj(tA[t], tB[t])) return;
+      if (eOnly) finishPointsE(d); else finishPointsGeneric(d);
+    }
+    function candIsTarget(ci, t) { return sameAsTarget(t, cType[ci], cA[ci], cB[ci], cC[ci]); }
+    // two moves left: only moves that can still lead to the goal
+    function r2(d, base, cnt) {
+      const step = d + 1;
+      let nuo = 0, nup = 0, t1 = -1, t2 = -1;
+      for (let t = 0; t < NT; t++) {
+        if (tSat[t] >= 0) continue;
+        if (tKind[t] === 2) nup++; else { if (nuo === 0) t1 = t; else t2 = t; nuo++; }
+      }
+      if (nuo + nup === 0 || nuo >= 3) return;
+      if (eOnly && nup === 0) {
+        if (nuo === 2) {
+          for (let ci = base; ci < base + cnt; ci++) {
+            if (!candIsTarget(ci, t1) && !candIsTarget(ci, t2)) continue;
+            save(step); applyCand(ci, step); finishOne(step); undo(step);
+          }
+          return;
+        }
+        const t = t1;
+        if (tKind[t] === 0) {
+          const c = countOnT(t);
+          if (c >= 2) return;
+          const ns = potential(t, 256);
+          const need = 2 - c;
+          if (ns < need) return;
+          for (let ci = base; ci < base + cnt; ci++) {
+            const ty = cType[ci], a = cA[ci], b = cB[ci], cc = cC[ci];
+            let hits = 0;
+            for (let s = 0; s < ns; s++) if (onParams(ty, a, b, cc, SX[s], SY[s])) { if (++hits >= need) break; }
+            if (hits < need) continue;
+            save(step); applyCand(ci, step); finishOne(step); undo(step);
+          }
+        } else {
+          const cx = tA[t], cy = tB[t];
+          const cen = findPoint(cx, cy);
+          const c = countOnT(t);
+          if (cen >= 0 && c >= 1) return;
+          if (cen < 0 && !onAnyObj(cx, cy)) return;
+          let ns = 0;
+          if (c === 0) { ns = potential(t, 256); if (ns === 0) return; }
+          for (let ci = base; ci < base + cnt; ci++) {
+            const ty = cType[ci], a = cA[ci], b = cB[ci], cc = cC[ci];
+            if (cen < 0 && !onParams(ty, a, b, cc, cx, cy)) continue;
+            if (c === 0) {
+              let hit = false;
+              for (let s = 0; s < ns; s++) if (onParams(ty, a, b, cc, SX[s], SY[s])) { hit = true; break; }
+              if (!hit) continue;
+            }
+            save(step); applyCand(ci, step); finishOne(step); undo(step);
+          }
+        }
+        return;
+      }
+      // general case
+      for (let ci = base; ci < base + cnt; ci++) {
+        save(step); applyCand(ci, step); finishOne(step); undo(step);
+      }
+    }
+
+    // ---------- iterative deepening driver ----------
+    const LEAF = 0, NODE = 1;
+    const fStart = new Int32Array(SDEP), fCur = new Int32Array(SDEP), fEnd = new Int32Array(SDEP);
+    let K = 1, depth = 0, phase = 0, reason = '', iterNodes0 = 0;
+    const depthLog = [];
+    function enterNode(d) {
+      const r = K - d;
+      if (allSat()) return LEAF;   // solved with fewer moves: found in an earlier round
+      if (r <= 0) return LEAF;
+      if (bound(r, false) > r) return LEAF;
+      if (r === 1) { finishOne(d); return LEAF; }
+      const cnt = gen(d, nMust);
+      if (r === 2) {
+        const base = genBase;
+        poolTop = base + cnt;
+        r2(d, base, cnt);
+        poolTop = base;
+        return LEAF;
+      }
+      fStart[d] = genBase; fCur[d] = genBase; fEnd[d] = genBase + cnt;
+      poolTop = genBase + cnt;
+      return NODE;
+    }
+    function startIteration() {
+      restoreInitial();
+      poolTop = 0; depth = 0; iterNodes0 = nodes;
+      if (enterNode(0) === LEAF) endIteration(); else phase = 1;
+    }
+    function endIteration() {
+      depthLog.push({ K, nodes: nodes - iterNodes0, found: totalSol });
+      if (totalSol > 0) { phase = 2; reason = 'found'; }
+      else if (K >= maxDepth) { phase = 2; reason = 'exhausted'; }
+      else { K++; phase = 0; }
+    }
+    // starting depth: admissible bound at the root
+    {
+      const h0 = bound(99, true);
+      if (h0 === 0) { phase = 2; reason = 'trivial'; }
+      else K = Math.max(1, h0);
+      if (K > maxDepth) { phase = 2; reason = 'exhausted'; }
+    }
+    function run(ms) {
+      const tEnd = now() + ms;
+      let it = 0;
+      while (phase !== 2) {
+        if ((++it & 31) === 0 && now() > tEnd) break;
+        if (phase === 0) { startIteration(); continue; }
+        const d = depth;
+        if (fCur[d] < fEnd[d]) {
+          const ci = fCur[d]++;
+          save(d + 1);
+          applyCand(ci, d + 1);
+          depth = d + 1;
+          if (enterNode(d + 1) === LEAF) { undo(d + 1); depth = d; }
+        } else {
+          poolTop = fStart[d];
+          if (d === 0) { endIteration(); continue; }
+          undo(d); depth = d - 1;
+        }
+        if (totalSol >= maxSol) { phase = 2; reason = 'cap'; }
+      }
+      return phase === 2;
+    }
+    function stats() {
+      return { K, nodes, solutions: totalSol, done: phase === 2, reason, depthLog: depthLog.slice(), overflow, initialPoints: init.nP };
+    }
+    function takeSolutions() { const s = pending; pending = []; return s; }
+    return { run, stats, takeSolutions };
+  }
+
+  return { createSearcher, T, buildMove, intersect, lineThrough, onObj, sameObj };
+}
+/* Problem description language for the construction searcher. */
+function dslFactory() {
+  'use strict';
+  const DEG = Math.PI / 180;
+  const KW = {
+    let: 'let', hidden: 'let', '辅助': 'let', '隐藏': 'let', '设': 'let',
+    point: 'point', '点': 'point',
+    line: 'line', '直线': 'line',
+    segment: 'segment', seg: 'segment', '线段': 'segment',
+    ray: 'ray', '射线': 'ray',
+    circle: 'circle', '圆': 'circle',
+    target: 'target', goal: 'target', '目标': 'target',
+  };
+  const CN_WORDS = ['目标', '直线', '线段', '射线', '辅助', '隐藏', '圆', '点', '设'];
+
+  class DslError extends Error {}
+  const fail = (m) => { throw new DslError(m); };
+  const isNum = (v) => typeof v === 'number';
+  const isPt = (v) => Array.isArray(v);
+
+  function normalizeText(s) {
+    return s.replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/、/g, ',').replace(/[−–—]/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/　/g, ' ');
+  }
+  function splitWord(w) {
+    if (!/^[一-鿿]/.test(w)) return [w];
+    const out = [];
+    let s = w;
+    outer: while (s.length) {
+      for (const k of CN_WORDS) if (s.startsWith(k)) { out.push(k); s = s.slice(k.length); continue outer; }
+      out.push(s); break;
+    }
+    return out;
+  }
+  function tokenize(s) {
+    const out = [];
+    const re = /\s*(?:((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|([A-Za-z_π一-鿿][A-Za-z0-9_'一-鿿]*)|([()+\-*/^,=;°:]))/y;
+    s = s.trim();
+    let i = 0;
+    while (i < s.length) {
+      re.lastIndex = i;
+      const m = re.exec(s);
+      if (!m) fail('无法识别：“' + s.slice(i).trim().slice(0, 10) + '”');
+      i = re.lastIndex;
+      if (m[1] !== undefined) out.push({ t: 'num', v: parseFloat(m[1]) });
+      else if (m[2] !== undefined) splitWord(m[2]).forEach((w) => out.push({ t: 'id', v: w }));
+      else if (m[3] !== ';') out.push({ t: m[3] });
+    }
+    return out;
+  }
+
+  // ---------- expression parser ----------
+  function Parser(tk) { this.tk = tk; this.pos = 0; }
+  Parser.prototype = {
+    peek() { return this.tk[this.pos]; },
+    next() { return this.tk[this.pos++]; },
+    is(t) { const k = this.tk[this.pos]; return k && k.t === t; },
+    expect(t) { const k = this.next(); if (!k || k.t !== t) fail('这里应为 “' + t + '”'); },
+    ident() { const k = this.next(); if (!k || k.t !== 'id') fail('这里应为名字'); return k.v; },
+    end() { if (this.pos < this.tk.length) fail('多余的内容：“' + tokStr(this.tk[this.pos]) + '”'); },
+    expr() {
+      let l = this.term();
+      while (this.is('+') || this.is('-')) { const op = this.next().t; l = { k: 'bin', op, l, r: this.term() }; }
+      return l;
+    },
+    term() {
+      let l = this.unary();
+      while (this.is('*') || this.is('/')) { const op = this.next().t; l = { k: 'bin', op, l, r: this.unary() }; }
+      return l;
+    },
+    unary() {
+      if (this.is('-')) { this.next(); return { k: 'neg', e: this.unary() }; }
+      if (this.is('+')) { this.next(); return this.unary(); }
+      const b = this.primary();
+      if (this.is('^')) { this.next(); return { k: 'bin', op: '^', l: b, r: this.unary() }; }
+      return b;
+    },
+    primary() {
+      const k = this.next();
+      if (!k) fail('表达式不完整');
+      if (k.t === 'num') { if (this.is('°')) this.next(); return { k: 'num', v: k.v }; }
+      if (k.t === 'id') {
+        if (this.is('(')) {
+          this.next();
+          const args = [];
+          if (!this.is(')')) { args.push(this.expr()); while (this.is(',')) { this.next(); args.push(this.expr()); } }
+          this.expect(')');
+          return { k: 'call', name: k.v, args };
+        }
+        return { k: 'id', name: k.v };
+      }
+      if (k.t === '(') {
+        const a = this.expr();
+        if (this.is(',')) { this.next(); const b = this.expr(); this.expect(')'); return { k: 'tuple', a, b }; }
+        this.expect(')');
+        return a;
+      }
+      fail('意外的符号 “' + tokStr(k) + '”');
+    },
+  };
+  function tokStr(k) { return k.t === 'num' || k.t === 'id' ? String(k.v) : k.t; }
+  function hasRef(n) {
+    if (n.k === 'id') return !(n.name === 'pi' || n.name === 'π');
+    if (n.k === 'call') return n.args.some(hasRef);
+    if (n.k === 'bin') return hasRef(n.l) || hasRef(n.r);
+    if (n.k === 'neg') return hasRef(n.e);
+    if (n.k === 'tuple') return hasRef(n.a) || hasRef(n.b);
+    return false;
+  }
+
+  // ---------- geometry for definitions ----------
+  function foot(P, A, B) {
+    const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy;
+    if (L2 < 1e-24) fail('直线的两个点重合');
+    const t = ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / L2;
+    return [A[0] + t * dx, A[1] + t * dy];
+  }
+  function lineInter(A, B, C, D) {
+    const d1x = B[0] - A[0], d1y = B[1] - A[1], d2x = D[0] - C[0], d2y = D[1] - C[1];
+    const den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < 1e-14) fail('两直线平行，没有交点');
+    const t = ((C[0] - A[0]) * d2y - (C[1] - A[1]) * d2x) / den;
+    return [A[0] + t * d1x, A[1] + t * d1y];
+  }
+  const dist = (P, Q) => Math.hypot(Q[0] - P[0], Q[1] - P[1]);
+  const FN = {};
+  function def(names, sig, f) { for (const n of names) FN[n] = { sig, f }; }
+  def(['mid', 'midpoint', '中点'], 'pp', (P, Q) => [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2]);
+  def(['rot', 'rotate', '旋转'], 'ppn', (P, O, d) => {
+    const c = Math.cos(d * DEG), s = Math.sin(d * DEG), x = P[0] - O[0], y = P[1] - O[1];
+    return [O[0] + c * x - s * y, O[1] + s * x + c * y];
+  });
+  def(['refl', 'reflect', '对称'], 'ppp', (P, A, B) => { const f = foot(P, A, B); return [2 * f[0] - P[0], 2 * f[1] - P[1]]; });
+  def(['foot', '垂足'], 'ppp', foot);
+  def(['inter', 'intersect', '交点'], 'pppp', lineInter);
+  def(['along', 'lerp'], 'ppn', (A, B, t) => [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]);
+  def(['scale', 'homothety', '位似'], 'ppn', (P, O, k) => [O[0] + k * (P[0] - O[0]), O[1] + k * (P[1] - O[1])]);
+  def(['polar'], 'pnn', (O, r, d) => [O[0] + r * Math.cos(d * DEG), O[1] + r * Math.sin(d * DEG)]);
+  def(['centroid', '重心'], 'ppp', (A, B, C) => [(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3]);
+  def(['circumcenter', '外心'], 'ppp', (A, B, C) => {
+    const d = 2 * (A[0] * (B[1] - C[1]) + B[0] * (C[1] - A[1]) + C[0] * (A[1] - B[1]));
+    if (Math.abs(d) < 1e-14) fail('三点共线，没有外心');
+    const a2 = A[0] ** 2 + A[1] ** 2, b2 = B[0] ** 2 + B[1] ** 2, c2 = C[0] ** 2 + C[1] ** 2;
+    return [(a2 * (B[1] - C[1]) + b2 * (C[1] - A[1]) + c2 * (A[1] - B[1])) / d, (a2 * (C[0] - B[0]) + b2 * (A[0] - C[0]) + c2 * (B[0] - A[0])) / d];
+  });
+  def(['incenter', '内心'], 'ppp', (A, B, C) => {
+    const a = dist(B, C), b = dist(A, C), c = dist(A, B), s = a + b + c;
+    if (s < 1e-14) fail('三点重合');
+    return [(a * A[0] + b * B[0] + c * C[0]) / s, (a * A[1] + b * B[1] + c * C[1]) / s];
+  });
+  def(['orthocenter', '垂心'], 'ppp', (A, B, C) => lineInter(A, foot(A, B, C), B, foot(B, A, C)));
+  def(['lci'], 'ppppn', (A, B, O, P, k) => {
+    const r = dist(O, P), dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    if (L < 1e-14) fail('直线的两个点重合');
+    const ux = dx / L, uy = dy / L, fx = A[0] - O[0], fy = A[1] - O[1];
+    const bb = fx * ux + fy * uy, cc = fx * fx + fy * fy - r * r, disc = bb * bb - cc;
+    if (disc < -1e-12) fail('直线与圆没有交点');
+    const s = Math.sqrt(Math.max(0, disc)), t = k >= 2 ? -bb + s : -bb - s;
+    return [A[0] + t * ux, A[1] + t * uy];
+  });
+  def(['cci'], 'ppppn', (O1, P1, O2, P2, k) => {
+    const r1 = dist(O1, P1), r2 = dist(O2, P2), dx = O2[0] - O1[0], dy = O2[1] - O1[1], d = Math.hypot(dx, dy);
+    if (d < 1e-14 || d > r1 + r2 + 1e-12 || d < Math.abs(r1 - r2) - 1e-12) fail('两圆没有交点');
+    const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
+    const mx = O1[0] + a * dx / d, my = O1[1] + a * dy / d, sg = k >= 2 ? -1 : 1;
+    return [mx - sg * h * dy / d, my + sg * h * dx / d];
+  });
+  def(['tangent', '切点'], 'pppn', (P, O, A, k) => {
+    const r = dist(O, A), d = dist(O, P);
+    if (d <= r + 1e-12) fail('点不在圆外，没有切线');
+    const ang = Math.atan2(P[1] - O[1], P[0] - O[0]), al = Math.acos(r / d) * (k >= 2 ? -1 : 1);
+    return [O[0] + r * Math.cos(ang + al), O[1] + r * Math.sin(ang + al)];
+  });
+  def(['dist', '距离'], 'pp', dist);
+  def(['angle', '角'], 'ppp', (A, O, B) => {
+    const u = Math.atan2(A[1] - O[1], A[0] - O[0]), v = Math.atan2(B[1] - O[1], B[0] - O[0]);
+    let x = Math.abs(u - v) / DEG; if (x > 180) x = 360 - x; return x;
+  });
+  def(['sqrt'], 'n', Math.sqrt);
+  def(['abs'], 'n', Math.abs);
+  def(['sin'], 'n', (x) => Math.sin(x * DEG));
+  def(['cos'], 'n', (x) => Math.cos(x * DEG));
+  def(['tan'], 'n', (x) => Math.tan(x * DEG));
+  def(['asin'], 'n', (x) => Math.asin(x) / DEG);
+  def(['acos'], 'n', (x) => Math.acos(x) / DEG);
+  def(['atan'], 'n', (x) => Math.atan(x) / DEG);
+  def(['atan2'], 'nn', (y, x) => Math.atan2(y, x) / DEG);
+  def(['x'], 'p', (P) => P[0]);
+  def(['y'], 'p', (P) => P[1]);
+
+  // ---------- compile ----------
+  function compile(text, opt) {
+    opt = opt || {};
+    const rng = opt.rng || null, amp = opt.amp || 0;
+    const pts = new Map(), order = [];
+    const objects = [], targets = [], errors = [];
+    function ev(n) {
+      switch (n.k) {
+        case 'num': return n.v;
+        case 'id': {
+          if (n.name === 'pi' || n.name === 'π') return Math.PI;
+          const p = pts.get(n.name);
+          if (!p) fail('未定义的点：' + n.name);
+          return [p.x, p.y];
+        }
+        case 'tuple': {
+          const a = ev(n.a), b = ev(n.b);
+          if (!isNum(a) || !isNum(b)) fail('坐标应为数字');
+          return [a, b];
+        }
+        case 'neg': { const v = ev(n.e); return isNum(v) ? -v : [-v[0], -v[1]]; }
+        case 'bin': {
+          const a = ev(n.l), b = ev(n.r);
+          if (n.op === '+' || n.op === '-') {
+            const s = n.op === '+' ? 1 : -1;
+            if (isNum(a) && isNum(b)) return a + s * b;
+            if (isPt(a) && isPt(b)) return [a[0] + s * b[0], a[1] + s * b[1]];
+            fail('不能把点和数相加减');
+          }
+          if (n.op === '*') {
+            if (isNum(a) && isNum(b)) return a * b;
+            if (isNum(a) && isPt(b)) return [a * b[0], a * b[1]];
+            if (isPt(a) && isNum(b)) return [a[0] * b, a[1] * b];
+            fail('两个点不能相乘');
+          }
+          if (n.op === '/') {
+            if (!isNum(b)) fail('除数应为数字');
+            if (Math.abs(b) < 1e-300) fail('除以零');
+            return isNum(a) ? a / b : [a[0] / b, a[1] / b];
+          }
+          if (n.op === '^') { if (!isNum(a) || !isNum(b)) fail('乘方只用于数字'); return Math.pow(a, b); }
+          break;
+        }
+        case 'call': {
+          const f = FN[n.name.toLowerCase()] || FN[n.name];
+          if (!f) fail('未知函数：' + n.name);
+          if (n.args.length !== f.sig.length) fail(n.name + ' 需要 ' + f.sig.length + ' 个参数');
+          const args = n.args.map(ev);
+          for (let i = 0; i < args.length; i++) {
+            if (f.sig[i] === 'p' && !isPt(args[i])) fail(n.name + ' 的第 ' + (i + 1) + ' 个参数应为点');
+            if (f.sig[i] === 'n' && !isNum(args[i])) fail(n.name + ' 的第 ' + (i + 1) + ' 个参数应为数字');
+          }
+          const v = f.f.apply(null, args);
+          if (isNum(v) ? !isFinite(v) : !(isFinite(v[0]) && isFinite(v[1]))) fail(n.name + ' 的结果无效');
+          return v;
+        }
+      }
+      fail('无法计算');
+    }
+    function definePoint(name, ast, hidden) {
+      if (pts.has(name)) fail('点 ' + name + ' 重复定义');
+      if (KW[name.toLowerCase()] || KW[name]) fail('不能用关键字 ' + name + ' 作点名');
+      if (FN[name.toLowerCase()] && name.length > 1) fail('不能用函数名 ' + name + ' 作点名');
+      let v = ev(ast);
+      if (!isPt(v)) fail('点 ' + name + ' 的值应为坐标');
+      const free = ast.k === 'tuple' && !hasRef(ast);
+      if (free && rng && amp) v = [v[0] + (rng() * 2 - 1) * amp, v[1] + (rng() * 2 - 1) * amp];
+      pts.set(name, { x: v[0], y: v[1], hidden, free });
+      order.push(name);
+    }
+    function label(ast) { return ast.k === 'id' ? ast.name : null; }
+    function splitNames(s, k) {
+      // split an identifier like "AB" into k defined point names
+      const res = [];
+      function go(i, left) {
+        if (i === s.length) return left === 0;
+        if (left === 0) return false;
+        for (let j = s.length; j > i; j--) {
+          const n = s.slice(i, j);
+          if (pts.has(n)) { res.push(n); if (go(j, left - 1)) return true; res.pop(); }
+        }
+        return false;
+      }
+      return go(0, k) ? res : null;
+    }
+    function pointArg(P) {
+      if (P.is(',')) P.next();
+      if (!P.peek()) fail('缺少点');
+      const ast = P.expr();
+      const v = ev(ast);
+      if (!isPt(v)) fail('这里应为点');
+      return { v, name: label(ast) };
+    }
+    function pointArgs(P, k) {
+      const t = P.peek();
+      if (t && t.t === 'id' && !pts.has(t.v) && P.pos === P.tk.length - 1) {
+        const parts = splitNames(t.v, k);
+        if (parts) { P.next(); return parts.map((n) => ({ v: [pts.get(n).x, pts.get(n).y], name: n })); }
+      }
+      const out = [];
+      for (let i = 0; i < k; i++) out.push(pointArg(P));
+      return out;
+    }
+    function circleArgs(P) {
+      const t = P.peek();
+      let c, thr = null, r;
+      if (t && t.t === 'id' && !pts.has(t.v) && P.pos === P.tk.length - 1) {
+        const parts = splitNames(t.v, 2);
+        if (parts) {
+          P.next();
+          c = { v: [pts.get(parts[0]).x, pts.get(parts[0]).y], name: parts[0] };
+          thr = { v: [pts.get(parts[1]).x, pts.get(parts[1]).y], name: parts[1] };
+          return { c: c.v, r: dist(c.v, thr.v), cname: c.name, tname: thr.name };
+        }
+      }
+      c = pointArg(P);
+      if (P.is(',')) P.next();
+      const k = P.peek();
+      if (k && k.t === 'id' && /^(r|radius|半径)$/i.test(k.v) && P.tk[P.pos + 1] && (P.tk[P.pos + 1].t === '=' || P.tk[P.pos + 1].t === ':')) {
+        P.pos += 2;
+        r = ev(P.expr());
+        if (!isNum(r)) fail('半径应为数字');
+      } else {
+        if (!P.peek()) fail('圆需要圆心和经过的点（或 r=半径）');
+        const ast = P.expr(), v = ev(ast);
+        if (isNum(v)) r = v;
+        else { thr = { v, name: label(ast) }; r = dist(c.v, v); }
+      }
+      if (!(r > 1e-12)) fail('半径应大于 0');
+      return { c: c.v, r, cname: c.name, tname: thr ? thr.name : null };
+    }
+    const KIND_CN = { line: '直线', segment: '线段', ray: '射线' };
+    function statement(tk) {
+      const P = new Parser(tk);
+      const w0 = tk[0];
+      if (w0.t !== 'id') fail('每行应以点名或关键字开头');
+      const kw = KW[w0.v.toLowerCase()] || KW[w0.v];
+      if (kw === 'let') {
+        P.pos = 1; const name = P.ident(); P.expect('='); const ast = P.expr(); P.end(); definePoint(name, ast, true); return;
+      }
+      if (!kw && tk[1] && tk[1].t === '=') { P.pos = 2; const ast = P.expr(); P.end(); definePoint(w0.v, ast, false); return; }
+      if (kw === 'point') { P.pos = 1; const name = P.ident(); P.expect('='); const ast = P.expr(); P.end(); definePoint(name, ast, false); return; }
+      if (kw === 'line' || kw === 'segment' || kw === 'ray') {
+        P.pos = 1;
+        const [a, b] = pointArgs(P, 2); P.end();
+        if (dist(a.v, b.v) < 1e-12) fail('两个点重合');
+        const nm = a.name && b.name ? a.name + b.name : '';
+        objects.push({ kind: kw, p1: a.v, p2: b.v, label: KIND_CN[kw] + (nm ? ' ' + nm : '') });
+        return;
+      }
+      if (kw === 'circle') {
+        P.pos = 1;
+        const c = circleArgs(P); P.end();
+        objects.push({ kind: 'circle', c: c.c, r: c.r, label: '⊙' + (c.cname || '') });
+        return;
+      }
+      if (kw === 'target') {
+        P.pos = 1;
+        const s = P.peek();
+        const sub = s && s.t === 'id' ? (KW[s.v.toLowerCase()] || KW[s.v]) : null;
+        if (sub === 'line' || sub === 'segment' || sub === 'ray') {
+          P.next();
+          const [a, b] = pointArgs(P, 2); P.end();
+          if (dist(a.v, b.v) < 1e-12) fail('两个点重合');
+          const nm = a.name && b.name ? a.name + b.name : '';
+          targets.push({ kind: 'line', p1: a.v, p2: b.v, label: (sub === 'segment' ? '线段 ' : '直线 ') + nm });
+          return;
+        }
+        if (sub === 'circle') {
+          P.next();
+          const c = circleArgs(P); P.end();
+          targets.push({ kind: 'circle', c: c.c, r: c.r, label: '⊙' + (c.cname || '') });
+          return;
+        }
+        if (sub === 'point') {
+          P.next();
+          const a = pointArg(P); P.end();
+          targets.push({ kind: 'point', p: a.v, label: '点 ' + (a.name || ''), name: a.name });
+          return;
+        }
+        fail('target 后应写 line、segment、circle 或 point');
+      }
+      fail('不认识的开头：' + w0.v);
+    }
+    const lines = text.split(/\r?\n/);
+    for (let li = 0; li < lines.length; li++) {
+      let raw = normalizeText(lines[li]);
+      const h = raw.indexOf('#'); if (h >= 0) raw = raw.slice(0, h);
+      const sl = raw.indexOf('//'); if (sl >= 0) raw = raw.slice(0, sl);
+      if (!raw.trim()) continue;
+      try { statement(tokenize(raw)); }
+      catch (e) { if (e instanceof DslError) errors.push({ line: li + 1, msg: e.message }); else throw e; }
+    }
+    if (!errors.length) {
+      if (!targets.length) errors.push({ line: 0, msg: '还没有目标：用 target 写出要作的直线、圆或点' });
+      if (![...pts.values()].some((p) => !p.hidden)) errors.push({ line: 0, msg: '至少需要一个可用的已知点' });
+    }
+    return {
+      points: order.map((n) => Object.assign({ name: n }, pts.get(n))),
+      objects, targets, errors,
+    };
+  }
+
+  // ---------- normalisation for the engine ----------
+  function transformOf(comp) {
+    const xy = [];
+    comp.points.forEach((p) => xy.push([p.x, p.y]));
+    const ext = (c, r) => { xy.push([c[0] - r, c[1]], [c[0] + r, c[1]], [c[0], c[1] - r], [c[0], c[1] + r]); };
+    comp.objects.forEach((o) => { if (o.kind === 'circle') ext(o.c, o.r); else xy.push(o.p1, o.p2); });
+    comp.targets.forEach((t) => {
+      if (t.kind === 'line') xy.push(t.p1, t.p2);
+      else if (t.kind === 'circle') ext(t.c, t.r);
+      else xy.push(t.p);
+    });
+    let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+    xy.forEach(([x, y]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); });
+    const cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
+    let s = 0;
+    xy.forEach(([x, y]) => { s = Math.max(s, Math.hypot(x - cx, y - cy)); });
+    if (!(s > 1e-12)) s = 1;
+    return { cx, cy, s };
+  }
+  function lineObj(p1, p2) {
+    const dx = p2[0] - p1[0], dy = p2[1] - p1[1], L = Math.hypot(dx, dy);
+    const a = -dy / L, b = dx / L;
+    return { a, b, c: a * p1[0] + b * p1[1], t1: -b * p1[0] + a * p1[1], t2: -b * p2[0] + a * p2[1] };
+  }
+  function engineProblem(comp, tf, region) {
+    const N = (p) => [(p[0] - tf.cx) / tf.s, (p[1] - tf.cy) / tf.s];
+    const points = comp.points.filter((p) => !p.hidden).map((p) => { const v = N([p.x, p.y]); return { x: v[0], y: v[1], name: p.name }; });
+    const objects = comp.objects.map((o) => {
+      if (o.kind === 'circle') { const c = N(o.c); return { type: 1, a: c[0], b: c[1], c: o.r / tf.s, bounded: 0, t0: -Infinity, t1: Infinity, label: o.label, kind: o.kind }; }
+      const L = lineObj(N(o.p1), N(o.p2));
+      let t0 = -Infinity, t1 = Infinity, bounded = 0;
+      if (o.kind === 'segment') { t0 = Math.min(L.t1, L.t2); t1 = Math.max(L.t1, L.t2); bounded = 1; }
+      if (o.kind === 'ray') { bounded = 1; if (L.t2 > L.t1) t0 = L.t1; else t1 = L.t1; }
+      return { type: 0, a: L.a, b: L.b, c: L.c, bounded, t0, t1, label: o.label, kind: o.kind };
+    });
+    const targets = comp.targets.map((t) => {
+      if (t.kind === 'line') { const L = lineObj(N(t.p1), N(t.p2)); return { kind: 0, a: L.a, b: L.b, c: L.c, label: t.label }; }
+      if (t.kind === 'circle') { const c = N(t.c); return { kind: 1, a: c[0], b: c[1], c: t.r / tf.s, label: t.label }; }
+      const p = N(t.p); return { kind: 2, a: p[0], b: p[1], c: 0, label: t.label };
+    });
+    return { points, objects, targets, region };
+  }
+
+  return { compile, transformOf, engineProblem, tokenize };
+}
+/* Replays a found construction symbolically on a (possibly perturbed) copy of the problem. */
+function verifyFactory(E, D) {
+  'use strict';
+  function nearest(list, p) {
+    let best = null, bd = Infinity;
+    for (const q of list) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = q; } }
+    return best;
+  }
+  // prob: engine problem in the same frame as the solution. Returns {ok, objs, pts}.
+  function replay(sol, prob, tol) {
+    tol = tol || 1e-7;
+    const objs = prob.objects.map((o) => Object.assign({}, o));
+    const cache = new Map();
+    function P(i) {
+      if (cache.has(i)) return cache.get(i);
+      const p = sol.points[i];
+      let v;
+      if (p[5] >= 0) { const g = prob.points[p[5]]; v = [g.x, g.y]; }
+      else {
+        const A = objs[p[3]], B = objs[p[4]];
+        if (!A || !B) throw new Error('src');
+        const ins = E.intersect(A, B);
+        if (!ins.length) throw new Error('lost');
+        v = nearest(ins, p);
+      }
+      cache.set(i, v);
+      return v;
+    }
+    try {
+      for (const s of sol.steps) {
+        const o = E.buildMove(s.tool, s.g, P, (i) => objs[i]);
+        if (!isFinite(o.a) || !isFinite(o.b) || !isFinite(o.c)) return { ok: false };
+        objs.push(o);
+      }
+    } catch (e) { return { ok: false }; }
+    const moves = objs.slice(prob.objects.length);
+    for (const t of prob.targets) {
+      if (t.kind === 2) {
+        let on = 0;
+        for (const o of objs) if (E.onObj(o, t.a, t.b, tol)) on++;
+        if (on < 2) return { ok: false };
+      } else {
+        const tt = { type: t.kind, a: t.a, b: t.b, c: t.c };
+        if (!moves.some((o) => E.sameObj(o, tt, tol * 3))) return { ok: false };
+      }
+    }
+    return { ok: true, objs, P };
+  }
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // 'ok' = holds for moved starting points, 'special' = only for these exact positions, 'bad' = numerically false
+  function classify(sol, text, tf, region, trials) {
+    const base = D.engineProblem(D.compile(text), tf, region);
+    if (!replay(sol, base).ok) return 'bad';
+    for (let k = 0; k < (trials || 3); k++) {
+      const comp = D.compile(text, { rng: rng(1234 + 977 * k), amp: 0.012 * tf.s });
+      if (comp.errors.length) continue;
+      if (!replay(sol, D.engineProblem(comp, tf, region)).ok) return 'special';
+    }
+    return 'ok';
+  }
+  return { replay, classify };
+}
+const PRESETS = [
+  {
+    id: 'pb', name: '线段的垂直平分线', tools: 'E',
+    text: `# 已知两点 A、B，作 AB 的垂直平分线
+A = (-1, -0.25)
+B = (1.1, 0.3)
+let M = mid(A, B)
+let N = rot(A, M, 90)
+target line M N`,
+  },
+  {
+    id: 'mid', name: '线段的中点', tools: 'E',
+    text: `# 已知线段 AB，作它的中点
+A = (-1, -0.25)
+B = (1.1, 0.3)
+segment A B
+target point mid(A, B)`,
+  },
+  {
+    id: 'eq', name: '等边三角形', tools: 'E',
+    text: `# 以线段 AB 为边作等边三角形 ABC
+A = (-0.9, -0.35)
+B = (0.85, -0.1)
+segment A B
+let C = rot(B, A, 60)
+target segment A C
+target segment B C`,
+  },
+  {
+    id: 'perp-out', name: '过直线外一点作垂线', tools: 'E',
+    text: `# 已知直线 AB 和直线外一点 P
+A = (-1.2, -0.45)
+B = (1.25, 0.05)
+line A B
+P = (0.05, 0.95)
+target line P foot(P, A, B)`,
+  },
+  {
+    id: 'perp-on', name: '过直线上一点作垂线', tools: 'E',
+    text: `# 已知直线 AB 和直线上一点 P
+A = (-1.2, -0.45)
+B = (1.25, 0.05)
+line A B
+P = along(A, B, 0.42)
+let Q = rot(B, P, 90)
+target line P Q`,
+  },
+  {
+    id: 'abis', name: '角平分线', tools: 'E',
+    text: `# 已知 ∠AVB（两条射线），作它的平分线
+V = (-1, -0.55)
+A = (1.15, -0.3)
+B = (0.15, 1.1)
+ray V A
+ray V B
+let D = V + (A - V) / dist(V, A) + (B - V) / dist(V, B)
+target line V D`,
+  },
+  {
+    id: 'par', name: '过一点作平行线', tools: 'E',
+    text: `# 已知直线 AB 和直线外一点 P，过 P 作 AB 的平行线
+A = (-1.1, -0.4)
+B = (0.95, -0.15)
+line A B
+P = (-0.35, 0.75)
+let Q = P + B - A
+target line P Q`,
+  },
+  {
+    id: 'tan-on', name: '圆上一点的切线', tools: 'E',
+    text: `# 已知 ⊙O 和圆上一点 A，作过 A 的切线
+O = (-0.2, -0.1)
+A = (0.55, 0.45)
+circle O A
+let T = rot(O, A, 90)
+target line A T`,
+  },
+  {
+    id: 'tri-in', name: '圆内接正三角形', tools: 'E',
+    text: `# 已知 ⊙O 和圆上一点 A，作以 A 为顶点的内接正三角形
+O = (0, 0)
+A = (0.3, 0.95)
+circle O A
+let B = rot(A, O, 120)
+let C = rot(A, O, -120)
+target segment A B
+target segment A C
+target segment B C`,
+  },
+  {
+    id: 'center', name: '找圆心', tools: 'E',
+    text: `# 已知一个圆和圆上两点 A、B，圆心未知
+let O = (0.1, 0.05)
+A = polar(O, 1, 205)
+B = polar(O, 1, 300)
+circle O A
+target point O`,
+  },
+  {
+    id: 'tan-out', name: '过圆外一点作切线', tools: 'E',
+    text: `# 已知 ⊙O（O、A 已知）和圆外一点 P，作一条切线
+O = (-0.45, -0.1)
+A = (-0.45, 0.55)
+circle O A
+P = (1.05, 0.2)
+let T = tangent(P, O, A, 1)
+target line P T`,
+  },
+  {
+    id: 'circum', name: '三角形的外接圆', tools: 'E',
+    text: `# 已知三角形 ABC，作外接圆
+A = (-1, -0.5)
+B = (1.05, -0.35)
+C = (0.2, 0.95)
+segment A B
+segment B C
+segment C A
+let O = circumcenter(A, B, C)
+target circle O A`,
+  },
+  {
+    id: 'square', name: '以线段为边作正方形', tools: 'E',
+    text: `# 以线段 AB 为边作正方形 ABCD
+A = (-0.6, -0.5)
+B = (0.6, -0.42)
+segment A B
+let D = rot(B, A, 90)
+let C = rot(A, B, -90)
+target segment A D
+target segment B C
+target segment D C`,
+  },
+  {
+    id: 'incircle', name: '三角形的内切圆', tools: 'L',
+    text: `# 已知三角形 ABC，作内切圆（默认启用角平分线、垂线等工具）
+A = (-1.1, -0.55)
+B = (1.1, -0.5)
+C = (-0.1, 0.95)
+segment A B
+segment B C
+segment C A
+let I = incenter(A, B, C)
+let F = foot(I, A, B)
+target circle I F`,
+  },
+];
+</script>
+<script>
+{
+const E = engineFactory(), D = dslFactory(), V = verifyFactory(E, D);
+const PR = PRESETS;
+const TOOLS = [['line', '直线'], ['circle', '圆'], ['pb', '中垂线'], ['perp', '垂线'], ['par', '平行线'], ['abis', '角平分线'], ['compass', '圆规移距']];
+const ESET = { line: true, circle: true, pb: false, perp: false, par: false, abis: false, compass: false };
+const LSET = { line: true, circle: true, pb: true, perp: true, par: true, abis: true, compass: false };
+const KEY = 'rc-search-v1';
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Math.round(n).toLocaleString('zh-CN');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+const cn = (i) => i <= 20 ? CIRC[i - 1] : '(' + i + ')';
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+// ---------- settings ----------
+const presetById = (id) => PR.find((p) => p.id === id);
+let st = { preset: 'square', text: presetById('square').text, tools: Object.assign({}, ESET), maxd: 8, region: 3 };
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (s && typeof s.text === 'string' && s.text.trim()) {
+    st = { preset: String(s.preset || 'custom'), text: s.text, tools: Object.assign({}, ESET, s.tools || {}), maxd: Math.min(14, Math.max(1, +s.maxd || 8)), region: [0, 2, 3, 5].includes(+s.region) ? +s.region : 3 };
+  }
+} catch (e) { /* storage unavailable */ }
+const saveSt = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } };
+
+$('preset').innerHTML = PR.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('') + '<option value="custom">自定义题目</option>';
+$('tools').innerHTML = TOOLS.map(([k, n]) => `<label class="chip"><input type="checkbox" id="t-${k}" data-k="${k}"><span>${n}</span></label>`).join('');
+$('maxd').innerHTML = Array.from({ length: 14 }, (_, i) => `<option value="${i + 1}">${i + 1} 步</option>`).join('');
+function syncControls() {
+  $('preset').value = presetById(st.preset) && presetById(st.preset).text === st.text ? st.preset : 'custom';
+  TOOLS.forEach(([k]) => { $('t-' + k).checked = !!st.tools[k]; });
+  $('maxd').value = String(st.maxd);
+  $('region').value = String(st.region);
+  if ($('src').value !== st.text) $('src').value = st.text;
+}
+
+// ---------- problem ----------
+let comp = null, tf = null, prob = null, probOk = false;
+function compileNow() {
+  const c = D.compile(st.text);
+  $('errs').innerHTML = c.errors.map((e) => `<li>${e.line ? '第 ' + e.line + ' 行：' : ''}${esc(e.msg)}</li>`).join('');
+  if (c.errors.length) { probOk = false; return false; }
+  comp = c; tf = D.transformOf(c); prob = D.engineProblem(c, tf, st.region || Infinity); probOk = true;
+  return true;
+}
+
+// ---------- solutions ----------
+let sols = [], cur = -1, stepK = 0, chipsAll = false;
+let anim = null;
+const argPts = (m) => (m.tool === 4 || m.tool === 5) ? [m.g[1]] : m.g.filter((i) => i >= 0);
+function decorate(s, cls) {
+  const G = prob.objects.length;
+  const used = new Set();
+  s.steps.forEach((m) => argPts(m).forEach((i) => used.add(i)));
+  const names = new Map(), tpts = new Set();
+  s.points.forEach((p, i) => { if (p[5] >= 0) names.set(i, prob.points[p[5]].name); });
+  prob.targets.forEach((t, ti) => {
+    if (t.kind !== 2) return;
+    const i = s.points.findIndex((p) => Math.abs(p[0] - t.a) < 1e-7 && Math.abs(p[1] - t.b) < 1e-7);
+    if (i < 0) return;
+    used.add(i); tpts.add(i);
+    const nm = comp.targets[ti].name;
+    if (nm && !names.has(i)) names.set(i, nm);
+  });
+  // a constructed point sitting on a named helper point takes that name
+  const hidden = comp.points.filter((p) => p.hidden).map((p) => [p.name, (p.x - tf.cx) / tf.s, (p.y - tf.cy) / tf.s]);
+  used.forEach((i) => {
+    if (names.has(i)) return;
+    const p = s.points[i], h = hidden.find((q) => Math.abs(q[1] - p[0]) < 1e-7 && Math.abs(q[2] - p[1]) < 1e-7);
+    if (h && ![...names.values()].includes(h[0])) names.set(i, h[0]);
+  });
+  const taken = new Set(comp.points.map((p) => p.name));
+  names.forEach((n) => taken.add(n));
+  const pool = 'CDEFGHIJKLMNPQRSTUVWXYZ'.split('').filter((c) => !taken.has(c));
+  let k = 0;
+  [...used].filter((i) => !names.has(i)).sort((a, b) => s.points[a][2] - s.points[b][2] || a - b).forEach((i) => {
+    names.set(i, k < pool.length ? pool[k] : 'P' + (k - pool.length + 1)); k++;
+  });
+  const N = (i) => esc(names.get(i) || '?');
+  const O = (i) => i < G ? esc(prob.objects[i].label || '已知图形') : cn(i - G + 1);
+  const desc = (m) => {
+    const g = m.g;
+    switch (m.tool) {
+      case 1: return `过 ${N(g[0])}、${N(g[1])} 作直线`;
+      case 2: return `以 ${N(g[0])} 为圆心、经过 ${N(g[1])} 作圆`;
+      case 3: return `作 ${N(g[0])}${N(g[1])} 的垂直平分线`;
+      case 4: return `过 ${N(g[1])} 作${g[0] < G ? '' : ' '}${O(g[0])} 的垂线`;
+      case 5: return `过 ${N(g[1])} 作${g[0] < G ? '' : ' '}${O(g[0])} 的平行线`;
+      case 6: return `作 ∠${N(g[0])}${N(g[1])}${N(g[2])} 的平分线`;
+      case 7: return `以 ${N(g[2])} 为圆心、${N(g[0])}${N(g[1])} 长为半径作圆`;
+    }
+    return '作图';
+  };
+  const isTarget = (m) => prob.targets.some((t) => t.kind !== 2 && E.sameObj({ type: m.type, a: m.a, b: m.b, c: m.c }, { type: t.kind, a: t.a, b: t.b, c: t.c }, 1e-7));
+  const made = s.steps.map(() => []), init = [];
+  names.forEach((nm, i) => { const p = s.points[i]; if (p[5] >= 0) return; (p[2] > 0 ? made[p[2] - 1] : init).push(i); });
+  const madeText = (arr) => {
+    const grp = new Map();
+    arr.sort((a, b) => a - b).forEach((i) => { const p = s.points[i], key = p[3] + '|' + p[4]; if (!grp.has(key)) grp.set(key, []); grp.get(key).push(i); });
+    return [...grp.entries()].map(([key, list]) => {
+      const [a, b] = key.split('|').map(Number);
+      const tag = list.some((i) => tpts.has(i)) ? '<mark>目标点</mark>' : '';
+      return `${list.map(N).join('、')} 是 ${O(a)} 与 ${O(b)} 的交点${tag}`;
+    }).join('；');
+  };
+  return { s, cls, names, init: madeText(init), steps: s.steps.map((m, j) => ({ text: desc(m), target: isTarget(m), made: madeText(made[j]) })) };
+}
+function addSols(list) {
+  const first = cur < 0;
+  for (const s of list) {
+    let cls = 'ok';
+    try { cls = V.classify(s, runText, tf, st.region || Infinity, 3); } catch (e) { cls = 'ok'; }
+    if (cls === 'bad') continue;
+    sols.push(decorate(s, cls));
+  }
+  if (first && sols.length) { const g = sols.findIndex((d) => d.cls === 'ok'); pick(g >= 0 ? g : 0, true); }
+  else renderChips();
+}
+function pick(i, fresh) {
+  cur = i;
+  stepK = sols[i] ? sols[i].s.steps.length : 0;
+  anim = null;
+  renderChips(); renderSteps();
+  if (fresh) fit();
+  draw();
+}
+function renderChips() {
+  $('solcount').textContent = sols.length ? `${sols.length} 种，每种 ${sols[0].s.steps.length} 步` : '';
+  if (!sols.length) { $('chips').innerHTML = ''; return; }
+  const lim = chipsAll ? sols.length : 24;
+  let h = sols.slice(0, lim).map((d, i) => `<button type="button" data-i="${i}" class="${i === cur ? 'on' : ''}${d.cls === 'special' ? ' sp' : ''}" aria-label="作法 ${i + 1}${d.cls === 'special' ? '（依赖特殊位置）' : ''}">${i + 1}</button>`).join('');
+  if (sols.length > lim) h += `<button type="button" class="more" data-more="1">还有 ${sols.length - lim} 种</button>`;
+  $('chips').innerHTML = h;
+}
+function renderSteps() {
+  const d = sols[cur];
+  if (!d) {
+    $('solhead').innerHTML = '';
+    $('steps').innerHTML = running ? '' : '<li class="empty" style="display:block;cursor:default">还没有作法。选好题目和工具后点“开始搜索”。</li>';
+    $('given').innerHTML = probOk ? givenText() : '';
+    return;
+  }
+  $('solhead').innerHTML = `<b>作法 ${cur + 1}</b><span class="mute">共 ${d.s.steps.length} 步</span>` +
+    (d.cls === 'special' ? '<span class="tag sp">只对这组坐标成立</span>' : '<span class="tag ok">挪动已知点后仍成立</span>');
+  $('steps').innerHTML = d.steps.map((x, j) => `<li data-k="${j + 1}" class="${j + 1 < stepK ? 'done' : j + 1 === stepK ? 'cur' : ''}"><span class="n">${j + 1}</span><span>${x.text} <span class="mute">${cn(j + 1)}</span>${x.target ? '<mark>目标</mark>' : ''}${x.made ? `<small>${x.made}</small>` : ''}</span></li>`).join('');
+  $('given').innerHTML = givenText() + (d.init ? '　' + d.init + '。' : '');
+}
+function givenText() {
+  const pts = comp.points.filter((p) => !p.hidden).map((p) => esc(p.name));
+  const objs = comp.objects.map((o) => esc(o.label));
+  const tg = comp.targets.map((t) => esc(t.label.trim()));
+  return `已知：点 ${pts.join('、')}${objs.length ? '，' + objs.join('，') : ''}。目标：${tg.join('，')}。`;
+}
+
+// ---------- search ----------
+let worker = null, running = false, useLocal = false, runId = 0, localTimer = 0, runText = '';
+let lastStats = null, lastElapsed = 0;
+function workerMain(ev) {
+  const m = ev.data;
+  let S;
+  try { S = E.createSearcher(m.problem, m.opts); } catch (e) { self.postMessage({ type: 'error', msg: String((e && e.message) || e) }); return; }
+  const t0 = Date.now();
+  let last = 0;
+  for (;;) {
+    const done = S.run(80);
+    const sols = S.takeSolutions();
+    const now = Date.now();
+    if (sols.length || done || now - last > 150) { last = now; self.postMessage({ type: done ? 'done' : 'progress', sols, stats: S.stats(), elapsed: now - t0 }); }
+    if (done) break;
+  }
+}
+const WSRC = 'const E=(' + engineFactory.toString() + ')();\nself.onmessage=' + workerMain.toString() + ';';
+function startSearch() {
+  stopSearch(true);
+  syncFromEditor();
+  if (!compileNow()) { setStatus('题目有错，请先在下方“题目描述”里改正。', true); return; }
+  runText = st.text;
+  sols = []; cur = -1; stepK = 0; chipsAll = false; lastStats = null; lastElapsed = 0;
+  renderChips(); renderSteps(); fit(); draw();
+  const opts = { tools: Object.assign({}, st.tools), maxDepth: st.maxd, maxSolutions: 200 };
+  if (!Object.values(opts.tools).some(Boolean)) { setStatus('至少要启用一种工具。', true); return; }
+  running = true;
+  const id = ++runId;
+  setRunUI();
+  setStatus('正在准备…');
+  if (!useLocal) {
+    try {
+      const url = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));
+      const w = new Worker(url);
+      worker = w;
+      w.onmessage = (e) => { if (id === runId) onMsg(e.data); };
+      w.onerror = (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        if (id !== runId) return;
+        w.terminate(); worker = null; useLocal = true; runLocal(id, opts);
+      };
+      w.postMessage({ problem: prob, opts });
+      return;
+    } catch (e) { useLocal = true; }
+  }
+  runLocal(id, opts);
+}
+function runLocal(id, opts) {
+  let S;
+  try { S = E.createSearcher(prob, opts); } catch (e) { onMsg({ type: 'error', msg: e.message }); return; }
+  const t0 = performance.now();
+  let last = 0;
+  const tick = () => {
+    if (id !== runId || !running) return;
+    const done = S.run(30);
+    const list = S.takeSolutions(), now = performance.now();
+    if (list.length || done || now - last > 150) { last = now; onMsg({ type: done ? 'done' : 'progress', sols: list, stats: S.stats(), elapsed: now - t0 }); }
+    if (!done) localTimer = setTimeout(tick, 0);
+  };
+  tick();
+}
+function stopSearch(silent) {
+  runId++;
+  if (worker) { worker.terminate(); worker = null; }
+  clearTimeout(localTimer);
+  if (running) {
+    running = false;
+    setRunUI();
+    if (!silent) renderStatus(true);
+  }
+}
+function onMsg(m) {
+  if (m.type === 'error') { running = false; setRunUI(); setStatus('出错了：' + m.msg, true); return; }
+  if (m.sols && m.sols.length) addSols(m.sols);
+  lastStats = m.stats; lastElapsed = m.elapsed;
+  if (m.type === 'done') {
+    running = false; setRunUI();
+    if (worker) { worker.terminate(); worker = null; }
+    renderSteps();
+  }
+  renderStatus(false);
+}
+function setRunUI() {
+  const b = $('go');
+  b.textContent = running ? '停止搜索' : '开始搜索';
+  b.classList.toggle('stop', running);
+}
+function setStatus(msg, err) { const s = $('status'); s.textContent = msg; s.classList.toggle('err', !!err); }
+function renderStatus(stopped) {
+  const s = lastStats;
+  if (!s) { setStatus(stopped ? '已停止。' : ''); $('bars').innerHTML = ''; return; }
+  const sec = (lastElapsed / 1000).toFixed(lastElapsed < 10000 ? 1 : 0);
+  let msg;
+  if (running) msg = `正在找 ${s.K} 步的作法… 已检查 ${fmt(s.nodes)} 个局面，用时 ${sec} 秒`;
+  else if (stopped) msg = sols.length ? `已停止。已找到 ${sols.length} 种 ${s.K} 步作法，这一层还没搜完。` : `已停止。${s.K} 步的作法还没搜完，共检查 ${fmt(s.nodes)} 个局面。`;
+  else if (s.reason === 'trivial') msg = '目标已经在图上，不需要作图。';
+  else if (s.reason === 'exhausted') msg = `${st.maxd} 步以内没有作法（共检查 ${fmt(s.nodes)} 个局面，用时 ${sec} 秒）。可以加大最多步数，或启用更多工具。`;
+  else if (sols.length) msg = `最少需要 ${s.K} 步，找到 ${sols.length} 种作法${s.reason === 'cap' ? '（已达上限，未全部列出）' : ''}；共检查 ${fmt(s.nodes)} 个局面，用时 ${sec} 秒。`;
+  else msg = `找到的作法都没有通过复核（共检查 ${fmt(s.nodes)} 个局面）。`;
+  setStatus(msg, false);
+  if (s.overflow) setStatus(msg + ' 注意：候选太多，部分被截断，可缩小搜索范围或少开几种工具。', false);
+  const rows = s.depthLog.map((r) => ({ K: r.K, n: r.nodes, hit: r.found > 0 }));
+  if (running || stopped) { const used = s.depthLog.reduce((a, r) => a + r.nodes, 0); rows.push({ K: s.K, n: s.nodes - used, live: true }); }
+  const mx = Math.max(1, ...rows.map((r) => r.n));
+  $('bars').innerHTML = rows.map((r) => `<div class="bar${r.live ? ' live' : ''}${r.hit ? ' hit' : ''}"><span>${r.K} 步</span><i><b style="width:${Math.max(2, 100 * Math.log10(r.n + 1) / Math.log10(mx + 1)).toFixed(1)}%"></b></i><span>${fmt(r.n)}</span></div>`).join('');
+}
+
+// ---------- drawing ----------
+let cam = { x: 0, y: 0, s: 200 }, userMoved = false;
+const col = {};
+function readColors() {
+  const k = ['ink', 'mute', 'rule', 'blue', 'red', 'yel', 'bg'];
+  [...$('sw').children].forEach((n, i) => { col[k[i]] = getComputedStyle(n).color; });
+  col.dark = (() => { const m = col.bg.match(/\d+/g); return m ? (+m[0] + +m[1] + +m[2]) < 300 : false; })();
+}
+function fit() {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const xs = [], ys = [];
+  const add = (x, y) => { if (isFinite(x) && isFinite(y)) { xs.push(x); ys.push(y); } };
+  if (probOk) {
+    const N = (p) => [(p[0] - tf.cx) / tf.s, (p[1] - tf.cy) / tf.s];
+    comp.points.forEach((p) => add((p.x - tf.cx) / tf.s, (p.y - tf.cy) / tf.s));
+    prob.objects.forEach((o) => { if (o.type === 1) { add(o.a - o.c, o.b - o.c); add(o.a + o.c, o.b + o.c); } });
+    comp.targets.forEach((t) => {
+      if (t.kind === 'point') add(...N(t.p));
+      else if (t.kind === 'circle') { const c = N(t.c), r = t.r / tf.s; add(c[0] - r, c[1] - r); add(c[0] + r, c[1] + r); }
+      else { add(...N(t.p1)); add(...N(t.p2)); }
+    });
+    const d = sols[cur];
+    if (d) d.names.forEach((nm, i) => { const p = d.s.points[i]; add(p[0], p[1]); });
+  }
+  userMoved = false;
+  if (!xs.length) { cam = { x: 0, y: 0, s: Math.min(W, H) / 3 }; return; }
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bw = Math.max(x1 - x0, 0.3), bh = Math.max(y1 - y0, 0.3);
+  const top = 54;
+  const s = Math.min((W - 70) / bw, (H - top - 40) / bh);
+  cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + (top - 10) / 2 / s, s };
+}
+function anchorOf(d, j) {
+  const m = d.s.steps[j], P = (i) => d.s.points[i];
+  if (m.tool === 2) return P(m.g[1]);
+  if (m.tool === 1 || m.tool === 3) { const a = P(m.g[0]), b = P(m.g[1]); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+  if (m.tool === 4 || m.tool === 5) return P(m.g[1]);
+  if (m.tool === 6) return P(m.g[1]);
+  if (m.tool === 7) { const c = P(m.g[2]); return [c[0] + m.c, c[1]]; }
+  return [m.a, m.b];
+}
+function draw() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const d = sols[cur];
+  updateHud(d);
+  if (!probOk) return;
+  const X = (x) => W / 2 + (x - cam.x) * cam.s, Y = (y) => H / 2 - (y - cam.y) * cam.s;
+  const ext = Math.hypot(W, H) / cam.s + Math.hypot(cam.x, cam.y) + 1;
+  const now = performance.now();
+  const path = (o, prog, anc) => {
+    ctx.beginPath();
+    if (o.type === 0) {
+      const px = o.a * o.c, py = o.b * o.c, dx = -o.b, dy = o.a;
+      let t0 = -ext, t1 = ext;
+      if (o.bounded) { t0 = Math.max(t0, o.t0); t1 = Math.min(t1, o.t1); }
+      if (prog < 1 && anc) { const c = dx * anc[0] + dy * anc[1], h = ext * prog; t0 = Math.max(t0, c - h); t1 = Math.min(t1, c + h); }
+      ctx.moveTo(X(px + dx * t0), Y(py + dy * t0));
+      ctx.lineTo(X(px + dx * t1), Y(py + dy * t1));
+    } else {
+      let a0 = 0;
+      if (anc) a0 = Math.atan2(Y(anc[1]) - Y(o.b), X(anc[0]) - X(o.a));
+      ctx.arc(X(o.a), Y(o.b), Math.max(0.5, o.c * cam.s), a0, a0 + Math.PI * 2 * Math.min(1, prog));
+    }
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // targets: yellow highlighter
+  ctx.save();
+  ctx.globalAlpha = col.dark ? 0.5 : 0.55;
+  ctx.strokeStyle = col.yel; ctx.fillStyle = col.yel; ctx.lineWidth = 10;
+  prob.targets.forEach((t) => {
+    if (t.kind === 2) { ctx.beginPath(); ctx.arc(X(t.a), Y(t.b), 10, 0, Math.PI * 2); ctx.fill(); }
+    else { path({ type: t.kind, a: t.a, b: t.b, c: t.c }, 1); ctx.stroke(); }
+  });
+  ctx.restore();
+  // given objects
+  ctx.strokeStyle = col.ink; ctx.lineWidth = 1.9;
+  prob.objects.forEach((o) => { path(o, 1); ctx.stroke(); });
+  // construction steps
+  let prog = 1;
+  if (d && anim && anim.k === stepK) { prog = Math.min(1, (now - anim.t0) / 520); prog = 1 - (1 - prog) ** 3; }
+  if (d) {
+    for (let j = 0; j < stepK; j++) {
+      const m = d.s.steps[j], curStep = j === stepK - 1;
+      ctx.strokeStyle = curStep ? col.red : col.blue;
+      ctx.lineWidth = curStep ? 2.7 : 1.6;
+      path(m, curStep ? prog : 1, curStep && prog < 1 ? anchorOf(d, j) : null);
+      ctx.stroke();
+    }
+  }
+  // points
+  const labels = [];
+  if (d) {
+    d.s.points.forEach((p, i) => {
+      if (p[2] > stepK) return;
+      if (p[2] === stepK && stepK > 0 && prog < 1) return;
+      const nm = d.names.get(i);
+      if (!nm) {
+        ctx.fillStyle = col.mute; ctx.globalAlpha = 0.55;
+        ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.1, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+        return;
+      }
+      labels.push([p[0], p[1], nm, p[5] >= 0 ? col.ink : (p[2] === stepK && stepK > 0 ? col.red : col.blue)]);
+    });
+  } else {
+    prob.points.forEach((p) => labels.push([p.x, p.y, p.name, col.ink]));
+  }
+  ctx.font = 'italic 600 18px "STIX Two Text","Times New Roman",serif';
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  labels.forEach(([x, y, nm, c]) => {
+    const sx = X(x), sy = Y(y);
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(sx, sy, 4.2, 0, Math.PI * 2); ctx.fill();
+    let dx = x - cam.x, dy = y - cam.y; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+    if (L < 1e-9) { dx = 0.7; dy = 0.7; }
+    const lx = sx + dx * 15, ly = sy - dy * 15;
+    ctx.lineWidth = 4; ctx.strokeStyle = col.bg; ctx.strokeText(nm, lx, ly);
+    ctx.fillStyle = col.ink; ctx.fillText(nm, lx, ly);
+  });
+  if (d && anim && prog < 1) redraw();
+}
+let rafOn = false;
+function redraw() { if (rafOn) return; rafOn = true; requestAnimationFrame(() => { rafOn = false; draw(); }); }
+function updateHud(d) {
+  const n = d ? d.s.steps.length : 0;
+  $('stepno').textContent = d ? (stepK === 0 ? `开始（共 ${n} 步）` : `第 ${stepK} / ${n} 步`) : '—';
+  ['first', 'prev'].forEach((id) => { $(id).disabled = !d || stepK === 0; });
+  ['next', 'last'].forEach((id) => { $(id).disabled = !d || stepK >= n; });
+  let h;
+  if (!probOk) h = '题目有错，请在下方修改。';
+  else if (!d) h = running ? '正在搜索… 黄色为目标' : '黑色为已知图形，黄色为目标';
+  else if (stepK === 0) h = '已知图形（黑）与目标（黄）';
+  else h = `<b>${stepK}.</b> ${d.steps[stepK - 1].text}${d.steps[stepK - 1].target ? '（完成一个目标）' : ''}`;
+  $('hud').innerHTML = h;
+}
+function setStep(k, animate) {
+  const d = sols[cur];
+  if (!d) return;
+  k = Math.max(0, Math.min(d.s.steps.length, k));
+  const fwd = k === stepK + 1;
+  stepK = k;
+  anim = animate && fwd && k > 0 && !reduceMotion.matches ? { k, t0: performance.now() } : null;
+  renderSteps();
+  draw();
+}
+
+// ---------- events ----------
+$('go').addEventListener('click', () => { if (running) stopSearch(false); else startSearch(); });
+$('preset').addEventListener('change', (e) => {
+  const p = presetById(e.target.value);
+  if (!p) return;
+  st.preset = p.id; st.text = p.text; st.tools = Object.assign({}, p.tools === 'L' ? LSET : ESET);
+  syncControls(); saveSt(); startSearch();
+});
+$('tools').addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st.tools[k] = e.target.checked; saveSt(); } });
+$('maxd').addEventListener('change', (e) => { st.maxd = +e.target.value; saveSt(); });
+$('region').addEventListener('change', (e) => { st.region = +e.target.value; saveSt(); stopSearch(true); sols = []; cur = -1; compileNow(); renderChips(); renderSteps(); renderStatus(false); draw(); });
+$('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.more) { chipsAll = true; renderChips(); return; }
+  pick(+b.dataset.i, false);
+});
+$('steps').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) setStep(+li.dataset.k, +li.dataset.k === stepK + 1); });
+$('first').addEventListener('click', () => setStep(0));
+$('prev').addEventListener('click', () => setStep(stepK - 1));
+$('next').addEventListener('click', () => setStep(stepK + 1, true));
+$('last').addEventListener('click', () => { const d = sols[cur]; if (d) setStep(d.s.steps.length); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('textarea,input,select')) return;
+  if (e.key === 'ArrowRight') { setStep(stepK + 1, true); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { setStep(stepK - 1); e.preventDefault(); }
+});
+function syncFromEditor() {
+  const t = $('src').value;
+  if (t !== st.text) { st.text = t; const p = presetById(st.preset); if (!p || p.text !== t) st.preset = 'custom'; saveSt(); }
+  $('preset').value = presetById(st.preset) && presetById(st.preset).text === st.text ? st.preset : 'custom';
+}
+let edTimer = 0;
+$('src').addEventListener('input', () => {
+  clearTimeout(edTimer);
+  edTimer = setTimeout(() => {
+    syncFromEditor();
+    if (running || sols.length) { stopSearch(true); sols = []; cur = -1; lastStats = null; renderStatus(false); renderChips(); }
+    if (compileNow()) { fit(); setStatus('题目已更新，点“开始搜索”求解。'); }
+    renderSteps(); draw();
+  }, 350);
+});
+$('apply').addEventListener('click', () => { startSearch(); $('cv').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center' }); });
+$('reset').addEventListener('click', () => {
+  const p = presetById(st.preset) || presetById('square');
+  st.preset = p.id; st.text = p.text; st.tools = Object.assign({}, p.tools === 'L' ? LSET : ESET);
+  syncControls(); saveSt(); startSearch();
+});
+// pan & zoom
+const ptrs = new Map();
+let gest = null;
+function zoomAt(f, sx, sy) {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  const wx = cam.x + (sx - W / 2) / cam.s, wy = cam.y - (sy - H / 2) / cam.s;
+  cam.s = Math.min(1e5, Math.max(5, cam.s * f));
+  cam.x = wx - (sx - W / 2) / cam.s; cam.y = wy + (sy - H / 2) / cam.s;
+  userMoved = true;
+  redraw();
+}
+cv.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && ptrs.size === 0) { ptrs.set(e.pointerId, [e.offsetX, e.offsetY]); return; }
+  ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
+  try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  gest = null;
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (ptrs.size === 1 && e.pointerType !== 'touch') {
+    cam.x -= (e.offsetX - prev[0]) / cam.s; cam.y += (e.offsetY - prev[1]) / cam.s; userMoved = true; redraw();
+  } else if (ptrs.size === 2) {
+    e.preventDefault();
+    const [a, b] = [...ptrs.values()];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (gest) {
+      cam.x -= (mx - gest.mx) / cam.s; cam.y += (my - gest.my) / cam.s;
+      if (gest.d > 10) zoomAt(dist / gest.d, mx, my); else redraw();
+    }
+    gest = { mx, my, d: dist };
+  }
+});
+const up = (e) => { ptrs.delete(e.pointerId); gest = null; };
+cv.addEventListener('pointerup', up);
+cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+cv.addEventListener('dblclick', () => { fit(); draw(); });
+$('zin').addEventListener('click', () => zoomAt(1.3, cv.clientWidth / 2, cv.clientHeight / 2));
+$('zout').addEventListener('click', () => zoomAt(1 / 1.3, cv.clientWidth / 2, cv.clientHeight / 2));
+$('zfit').addEventListener('click', () => { fit(); draw(); });
+const ro = new ResizeObserver(() => { if (!userMoved) fit(); draw(); });
+ro.observe(cv);
+const themeObs = new MutationObserver(() => { readColors(); draw(); });
+themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); draw(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => draw());
+
+// ---------- start ----------
+readColors();
+syncControls();
+renderSteps();
+if (compileNow()) {
+  fit();
+  const p = presetById(st.preset);
+  if (p && p.text === st.text) startSearch();
+  else setStatus('点“开始搜索”求解。');
+} else setStatus('题目有错，请在下方修改。', true);
+draw();
+}
+</script>
+</body>
+</html>

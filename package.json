@@ -1,0 +1,11 @@
+{
+  "name": "chigui-zuotu",
+  "version": "1.0.0",
+  "description": "尺规作图搜索器：迭代加深暴力搜索步数最少的尺规作图方法 / brute-force ruler-and-compass construction solver",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "test": "node test/run.js"
+  }
+}
