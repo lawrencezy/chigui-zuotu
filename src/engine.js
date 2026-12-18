@@ -647,6 +647,7 @@ function engineFactory() {
     const seen = new Set();
     let pending = [], totalSol = 0;
     function record() {
+      if (totalSol >= maxSol) return;
       const ks = [];
       for (let o = G; o < nO; o++) ks.push(oKey[o]);
       ks.sort((x, y) => x - y);

@@ -16,6 +16,14 @@ for (const p of PRESETS) {
   if (comp.errors.length) { console.log(`✗ ${p.id}: ${JSON.stringify(comp.errors)}`); failed++; continue; }
   const tf = D.transformOf(comp);
   const prob = D.engineProblem(comp, tf, 3);
+  if (p.id === 'center') {
+    const capped = E.createSearcher(prob, { tools: { ...E_TOOLS, compass: true }, maxDepth: 8, maxSolutions: 200 });
+    while (!capped.run(200)) {}
+    const assert = require('node:assert/strict');
+    assert.equal(capped.stats().reason, 'cap');
+    assert.equal(capped.takeSolutions().length, 200);
+    assert.equal(capped.stats().solutions, 200);
+  }
   const S = E.createSearcher(prob, { tools: p.tools === 'L' ? L_TOOLS : E_TOOLS, maxDepth: 8, maxSolutions: 200 });
   const t0 = Date.now();
   let done = false;
